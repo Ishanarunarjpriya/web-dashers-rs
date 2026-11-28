@@ -3,6 +3,9 @@ use crate::js::{parse_float, parse_int};
 use crate::json::{num, str_lit};
 use crate::jsmath as m;
 use crate::level::LevelObject;
+use crate::level_advanced::{AdvFollowParsed, KeyTriggerParsed};
+use crate::level_areas::AreaParsed;
+use crate::level_gradients::GradientParsed;
 use crate::triggers::{self, easing, js_max, js_min, or0, push_unique, raw, Base, Remap, TOUCH_HALF_HITBOX};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -154,6 +157,12 @@ pub struct Gen {
     pub stop_rotate: bool,
     pub stop_slide: bool,
     pub passive: bool,
+    /// object id, for the 2.2 visual trigger dispatch
+    pub object_id: i64,
+    pub gradient: GradientParsed,
+    pub area: AreaParsed,
+    pub adv: AdvFollowParsed,
+    pub key: KeyTriggerParsed,
 }
 
 fn g_raw<'a>(o: &'a LevelObject, k: i64) -> Option<&'a String> { raw(o, &k.to_string()) }
@@ -177,7 +186,7 @@ fn g_pairs(o: &LevelObject, k: i64) -> Vec<(i64, i64)> {
 }
 
 impl Gen {
-    fn blank(b: Base, kind: K, x: f64, y: f64) -> Gen {
+    fn blank(b: Base, kind: K, x: f64, y: f64, o: &LevelObject) -> Gen {
         Gen {
             b, kind, x, y, touch: false, target: 0, center: 0, chance: 0.0, choices: Vec::new(), sequence: Vec::new(), sequence_total: 0, mode: 0,
             min_interval: 0.0, reset_time: 0.0, reset_step: false, item1: 0, item2: 0, type1: 0, type2: 0, target_type: 0, mod1: 0.0, mod2: 1.0, op1: 0, op2: 0,
@@ -189,6 +198,11 @@ impl Gen {
             extra_id2: 0, block_a: 0, block_b: 0, p1: false, p2: false, player_pair: false, edge: 0, edge_target: 0, free_mode: false, edit_settings: false,
             easing: 1.0, padding: 0.0, exit: false, exit_instant: false, no_effects: false, real_touch: false, rg_ground: 2, rg_move: 4, edit_velocity: false, override_velocity: false, velocity_mod_x: 0.0, velocity_mod_y: 0.0, channel_only: false, change_channel: false, target_channel: 0, dont_slide: false, no_sfx: false, instant: false, gravity: 1.0, stop_jump: false,
             stop_move: false, stop_rotate: false, stop_slide: false, passive: false,
+            object_id: 0,
+            gradient: GradientParsed { id: 0, layer: 0, blend: 0, groups: [0; 4], vertex_mode: false, disable: false, disable_all: false, color1: 1004, color2: 1004, hsv1: None, hsv2: None, rotation: 0.0, z: 0 },
+            area: AreaParsed { id: 0, raw: o.clone(), groups: Vec::new(), effect_id: 0 },
+            adv: AdvFollowParsed { follow_target: 0, p: BTreeMap::new(), x_only: false, y_only: false, steer_low_on: false, steer_high_on: false, target_dir: false, rotate_dir: false, start_speed_ref: 0, start_dir_ref: 0, start_mode: 0, control_id: 0, use_control_id: false, follow_id: 0, mode: 0 },
+            key: KeyTriggerParsed { anim_group: 0, time_mod: 0.0, pos_x_mod: 0.0, pos_y_mod: 0.0, rot_mod: 0.0, scale_x_mod: 0.0, scale_y_mod: 0.0 },
         }
     }
 }
@@ -197,7 +211,8 @@ pub fn parse(o: &LevelObject, b: Base) -> Option<Gen> {
     let id = o.id.unwrap_or(0);
     let kind = kind_of_id(id)?;
     let (x, y) = (o.x * 2.0, o.y * 2.0);
-    let mut t = Gen::blank(b, kind, x, y);
+    let mut t = Gen::blank(b, kind, x, y, o);
+    t.object_id = id;
     t.touch = g_bool(o, 11);
     t.b.multi = g_bool(o, 87);
     t.target = g_int(o, 51, 0);
@@ -375,6 +390,10 @@ pub fn parse(o: &LevelObject, b: Base) -> Option<Gen> {
             t.passive = true;
             t.target = g_int(o, 51, 0);
         }
+        K::Gradient => t.gradient = GradientParsed::parse(o),
+        K::Area => t.area = AreaParsed::parse(o, id),
+        K::AdvFollow => t.adv = AdvFollowParsed::parse(o, id),
+        K::KeyframeAnim => t.key = KeyTriggerParsed::parse(o),
         _ => {}
     }
     Some(t)
@@ -534,6 +553,12 @@ pub struct GenState {
     pub toggle_blocks: BTreeMap<usize, crate::collider::ToggleBlock>,
     pub sorted: bool,
     pub snapshot: Option<Vec<usize>>,
+    pub camera_guides: BTreeMap<i64, (f64, f64)>,
+    pub view_pad: f64,
+    pub keyframes: Vec<crate::level_advanced::Keyframe>,
+    pub adv: crate::level_advanced::AdvState,
+    pub area: crate::level_areas::AreaState,
+    pub particles: crate::level_particles::ParticleState,
 }
 
 impl Default for GenState {
@@ -547,6 +572,10 @@ impl Default for GenState {
             ground_hidden: false, hide_p1: false, hide_p2: false, p1_controls_disabled: false, p2_controls_disabled: false, direction: 1.0, gameplay_sideways: false, sideways_world_x: 0.0, gravity_scale: (1.0, 1.0),
             attempts_hidden: false, respawn_time: None, static_camera: None, camera_edges: None, free_mode_camera: false, free_cam_easing: 10.0, free_cam_padding: 0.5,
             pc_count: 0, multi_touch_legacy: Vec::new(), touch_list: Vec::new(), order: Vec::new(), toggle_blocks: BTreeMap::new(), sorted: false, snapshot: None,
+            camera_guides: BTreeMap::new(), view_pad: 0.0, keyframes: Vec::new(),
+            adv: crate::level_advanced::AdvState::default(),
+            area: crate::level_areas::AreaState::default(),
+            particles: crate::level_particles::ParticleState::default(),
         }
     }
 }
@@ -570,10 +599,11 @@ fn wrap_angle(a: f64) -> f64 {
 fn event_key(event: i64, extra: i64, extra2: i64) -> u64 { ((event as f64) * 100000000.0 + (extra as f64) * 10000.0 + extra2 as f64).to_bits() }
 
 #[derive(Clone, Copy)]
-struct Eff { target: i64, center: i64, copy: bool }
+pub(crate) struct Eff { target: i64, center: i64, copy: bool }
 
 impl Game {
     pub fn reset_generic(&mut self, clear_persistent: bool) {
+        self.trig.chans.reset();
         let kept: BTreeMap<i64, Timer> = if clear_persistent { BTreeMap::new() } else {
             let keep = self.trig.gen.persistent_timers.clone();
             self.trig.gen.timers.iter().filter(|(k, _)| keep.contains(k)).map(|(k, v)| (*k, v.clone())).collect()
@@ -591,7 +621,17 @@ impl Game {
         let pc_count = self.trig.gen.pc_count;
         let free_cam = (self.trig.gen.free_mode_camera, self.trig.gen.free_cam_easing, self.trig.gen.free_cam_padding);
         let old_scaled: Vec<usize> = self.trig.gen.scaled_colliders.iter().copied().collect();
+        let keyframes = std::mem::take(&mut self.trig.gen.keyframes);
+        let camera_guides = self.trig.gen.camera_guides.clone();
+        let view_pad = self.trig.gen.view_pad;
+        self.reset_area();
+        self.reset_advanced();
+        self.reset_particles();
+        self.reset_gradients();
         self.trig.gen = GenState::default();
+        self.trig.gen.keyframes = keyframes;
+        self.trig.gen.camera_guides = camera_guides;
+        self.trig.gen.view_pad = view_pad;
         self.trig.gen.timers = kept;
         self.trig.gen.persistent_timers = persistent_timers;
         self.trig.gen.link_visible = link_visible;
@@ -642,7 +682,7 @@ impl Game {
 
     fn gen_dead(&self, ti: usize) -> bool { self.trig.dead(&self.trig.l.generics[ti].b) }
 
-    fn eff(&self, ti: usize, remap: Option<&Remap>) -> Eff {
+    pub(crate) fn eff(&self, ti: usize, remap: Option<&Remap>) -> Eff {
         let t = &self.trig.l.generics[ti];
         let mut e = Eff { target: t.target, center: t.center, copy: false };
         if let Some(r) = remap {
@@ -702,7 +742,7 @@ impl Game {
         self.check_count_triggers_for(id as f64);
     }
 
-    fn fire_generic(&mut self, ti: usize, e: Eff) {
+    pub(crate) fn fire_generic(&mut self, ti: usize, e: Eff) {
         if self.gen_dead(ti) { return; }
         let t = self.trig.l.generics[ti].clone();
         if t.passive { return; }
@@ -824,6 +864,7 @@ impl Game {
                 }
             }
             K::RotateGameplay => {
+                if t.change_channel { self.set_active_trigger_channel(t.target_channel, t.rg_move == 2 || t.rg_move == 3); }
                 if !t.channel_only { self.rotate_gameplay(&t); }
             }
             K::Reverse => {
@@ -838,6 +879,9 @@ impl Game {
             }
             K::PlayerControl => self.trig.gen.pc_count += 1,
             K::Reset => self.fire_reset(e.target),
+            K::Gradient => self.fire_gradient(ti),
+            K::Area => self.fire_area(ti),
+            K::AdvFollow | K::KeyframeAnim => self.fire_advanced(ti),
             _ => {}
         }
     }
@@ -1139,7 +1183,7 @@ impl Game {
         let tw = if self.trig.time_warp == 0.0 || self.trig.time_warp.is_nan() { 1.0 } else { self.trig.time_warp };
         let dt = raw_dt * tw;
         self.trig.gen.level_time += dt;
-        let n = self.trig.l.generics.len();
+        let n = self.trig.gen.order.len();
         if n > 0 {
             if !self.trig.gen.sorted {
                 self.trig.gen.sorted = true;
@@ -1194,6 +1238,12 @@ impl Game {
         self.step_timers(dt, raw_dt);
         self.step_scale_tweens(dt);
         self.step_camera_tweens(dt);
+        self.step_trigger_channels();
+        self.trig.gen.view_pad = self.view_pad();
+        self.update_advanced(dt);
+        self.update_area(dt);
+        self.update_particles(raw_dt * 1000.0, dt * 60.0);
+        self.update_gradients();
     }
 
     pub fn apply_group_scale_to_collider(&mut self, ci: usize, ids: &[i64], fx: &mut f64, fy: &mut f64) {
@@ -1269,9 +1319,13 @@ impl Game {
     fn gpos(&self, ti: usize) -> i64 { self.trig.gen.order.iter().position(|&i| i == ti).map_or(-1, |p| p as i64) }
 }
 
-pub fn gen_list_json(v: &[Gen]) -> String { format!("[{}]", v.iter().map(gen_json).collect::<Vec<_>>().join(",")) }
+pub fn gen_list_json(v: &[Gen]) -> String { format!("[{}]", v.iter().filter(|t| !t.b.ch).map(gen_json).collect::<Vec<_>>().join(",")) }
 
 pub fn build_generic_extras(l: &mut triggers::Lists, gen: &mut GenState) {
+    gen.camera_guides = l.camera_guides.clone();
+    gen.particles.systems.clear();
+    gen.adv = crate::level_advanced::AdvState::default();
+    gen.area = crate::level_areas::AreaState::default();
     let mut seen: BTreeSet<i64> = BTreeSet::new();
     gen.multi_touch_legacy.clear();
     macro_rules! legacy { ($l:ident) => { for t in &l.$l { if t.touch && t.b.multi && !t.b.spawn_triggered && seen.insert(t.b.uid) { gen.multi_touch_legacy.push((t.b.uid, t.x, t.y)); } } }; }

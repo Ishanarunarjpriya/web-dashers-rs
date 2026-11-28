@@ -98,6 +98,10 @@ pub struct Fx {
     pub coin_tweens: Vec<crate::coins::CoinTween>,
     /// (coin sprite, collected) -> the animation frames of that look
     pub coin_frames: BTreeMap<(usize, bool), Vec<Option<u32>>>,
+    pub gradients: BTreeMap<i64, crate::level_gradients::Gradient>,
+    pub gradient_quads: Vec<crate::level_gradients::GradientQuad>,
+    pub particle_draws: Vec<crate::level_particles::ParticleDraw>,
+    pub particle_frames: Vec<(String, String)>,
 }
 
 pub fn section_index(world_x: f64) -> u64 { (or0(world_x) / 400.0).floor().max(0.0) as u64 }
@@ -972,6 +976,23 @@ impl Game {
                 self.fx.sprite_frame[si] as f64, mx, s.y, mrot, msx, s.scale_y, if self.fx.editor_mode && self.fx.ed_dim.get(si).copied().unwrap_or(false) { malpha * 0.25 } else { malpha },
                 if edt >= 0.0 { edt } else { s.tint.unwrap_or(-1.0) }, s.blend as f64, (s.flip_x as u8 | ((s.flip_y as u8) << 1)) as f64, top as f64, 0.0,
             ]);
+        }
+        // ---- gradient quads: 4 corners (r,g,b,a) + 6 vertices + blend + depth + screen flag = 31 floats each ----
+        let gcount = self.fx.gradient_quads.len();
+        buf[34] = gcount as f64;
+        for q in &self.fx.gradient_quads {
+            let c = |k: crate::level_gradients::Corner| [
+                k.r as f64, k.g as f64, k.b as f64, k.a,
+            ];
+            buf.extend_from_slice(&c(q.tl)); buf.extend_from_slice(&c(q.tr));
+            buf.extend_from_slice(&c(q.bl)); buf.extend_from_slice(&c(q.br));
+            buf.extend_from_slice(&[q.x0, q.y0, q.x1, q.y1, q.x2, q.y2, q.x3, q.y3, q.x4, q.y4, q.x5, q.y5, q.blend as f64, q.depth, q.screen as u8 as f64]);
+        }
+        // ---- particles: frame, x, y, rot, sx, sy, alpha, tint, additive = 9 floats each ----
+        let pcount = self.fx.particle_draws.len();
+        buf[35] = pcount as f64;
+        for p in &self.fx.particle_draws {
+            buf.extend_from_slice(&[p.frame as f64, p.x, p.y, p.rot, p.sx, p.sy, p.alpha, p.tint as f64, if p.additive { 1.0 } else { 0.0 }]);
         }
         let n = buf.len();
         self.fx.render_buf = buf;

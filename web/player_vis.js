@@ -229,6 +229,14 @@
         return [{ kind: "glow", name: `${prefix}_glow_001.png`, depth: 9 }, { kind: "base", name: base, depth: 10 }, { kind: "overlay", name: `${prefix}_2_001.png`, depth: 8 }, { kind: "extra", name: `${prefix}_extra_001.png`, depth: 12 }];
       }
 
+      reflect(p, key) {
+        const X = p.x, Y = T - p.y;
+        for (const it of this.items) {
+          if (key & 1) { it.x = 2 * X - it.x; it.rot = -it.rot; it.sx = -it.sx; }
+          if (key & 2) { const dx = it.x - X, dy = it.y - Y; it.x = X - dy; it.y = Y - dx; it.rot = Math.PI / 2 - it.rot; it.sx = -it.sx; }
+        }
+      }
+
       push(group, kind, name, depth, x, y, rot, sx, sy, tint, extraKey) {
         const fr = getFrame(name);
         if (!fr) return;
@@ -899,6 +907,7 @@
           if (v.ended) { v.stepEnd(dtMsOf(dt), o); }
           else if (!p.dead && !o.menu && !v.hidden) {
             v.layout(p, dt);
+            v.reflect(p, o.frameKey | 0);
             v.prevItems = v.items.map((i) => ({ ...i }));
           }
           // dash glow sprite

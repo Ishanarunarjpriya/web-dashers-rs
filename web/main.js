@@ -298,6 +298,56 @@ async function main() {
     ctx.restore();
   };
 
+  // ---- level gradients / custom particles (2.2 triggers) ----
+  const gradCorner = (b, o) => ({ p: [b[o], b[o + 1]], c: [b[o + 2], b[o + 3], b[o + 4], b[o + 5]] });
+  const drawGradTri = (a, b, c, blend2D) => {
+    ctx.save();
+    ctx.globalCompositeOperation = blend2D;
+    const mean = [0, 1, 2].map(i => (a.c[i] + b.c[i] + c.c[i]) / 3);
+    const minA = Math.min(a.c[3], b.c[3], c.c[3]), maxA = Math.max(a.c[3], b.c[3], c.c[3]);
+    const p0 = a.p, p1 = b.p, p2 = c.p;
+    ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.closePath();
+    const g = ctx.createLinearGradient(p0[0], p0[1], p2[0], p2[1]);
+    const col = (v, alpha) => `rgba(${Math.round(v[0])},${Math.round(v[1])},${Math.round(v[2])},${Math.max(0, Math.min(1, alpha))})`;
+    g.addColorStop(0, col(a.c, a.c[3]));
+    g.addColorStop(0.5, col(mean, (minA + maxA) / 2));
+    g.addColorStop(1, col(c.c, c.c[3]));
+    ctx.fillStyle = g; ctx.fill(); ctx.restore();
+  };
+  const drawGradients = (buf, base, count) => {
+    if (GL) return;
+    for (let i = 0; i < count; i++) {
+      const q = base + i * 31;
+      const blend = buf[q + 28] === 1 ? "lighter" : buf[q + 28] === 2 ? "multiply" : buf[q + 28] === 4 ? "difference" : "source-over";
+      const tl = gradCorner(buf, q), tr = gradCorner(buf, q + 4), bl = gradCorner(buf, q + 8), br = gradCorner(buf, q + 12);
+      drawGradTri(tl, tr, bl, blend);
+      drawGradTri(tr, br, bl, blend);
+    }
+  };
+  const drawGLGradients = (buf, base, count, worldOnly) => {
+    for (let i = 0; i < count; i++) {
+      const q = base + i * 31;
+      if (!!buf[q + 30] === worldOnly) continue;
+      const c = (o) => [buf[q + o], buf[q + o + 1], buf[q + o + 2], buf[q + o + 3], buf[q + o + 4]];
+      const blend = buf[q + 28];
+      const tl = [buf[q + 16], buf[q + 17]], tr = [buf[q + 18], buf[q + 19]], bl = [buf[q + 20], buf[q + 21]];
+      const br2 = [buf[q + 22], buf[q + 23]], br = [buf[q + 24], buf[q + 25]], bl2 = [buf[q + 26], buf[q + 27]];
+      const tlC = c(0), trC = c(4), blC = c(8), brC = c(12);
+      GL.tri([tl[0], tl[1], tlC[0], tlC[1], tlC[2], tlC[3]], [tr[0], tr[1], trC[0], trC[1], trC[2], trC[3]], [bl[0], bl[1], blC[0], blC[1], blC[2], blC[3]], blend);
+      GL.tri([br2[0], br2[1], trC[0], trC[1], trC[2], trC[3]], [br[0], br[1], brC[0], brC[1], brC[2], brC[3]], [bl2[0], bl2[1], blC[0], blC[1], blC[2], blC[3]], blend);
+    }
+  };
+  const drawParticles = (buf, base, count, ox, oy, glMode) => {
+    for (let i = 0; i < count; i++) {
+      const o = base + i * 9;
+      const name = "particle_" + String(Math.max(0, buf[o] | 0)).padStart(2, "0") + "_001.png";
+      const fr = atlas.get(name) || atlas.get("particle_00_001.png");
+      if (!fr) continue;
+      if (glMode) GL.frame(fr, buf[o + 1] + ox, buf[o + 2] + oy, buf[o + 3], buf[o + 4], buf[o + 5], buf[o + 6], buf[o + 7] | 0, buf[o + 8] ? 1 : 0, 0);
+      else drawFrame(fr, buf[o + 1] + ox, buf[o + 2] + oy, buf[o + 3], buf[o + 4], buf[o + 5], buf[o + 6], buf[o + 7] | 0, buf[o + 8] ? 1 : 0, 0);
+    }
+  };
+
   // ---- player visuals (web/player_vis.js) ----
   const pv = PlayerVis.create({ ctx, atlas, drawFrame, tinted, loadImage, loadText, loadJson, W, H, w, onIconAtlas: (base, frames) => { for (const [n, d] of Object.entries(frames)) { const [p, l] = put("icon_" + base + "/" + n); w.wd_ui_size(p, l, d.sourceSize.w, d.sourceSize.h); } } });
   window.__pv = pv;
@@ -312,7 +362,7 @@ async function main() {
     const camX = w.wd_game_scene(0), camY = w.wd_game_scene(1);
     const n = w.wd_pv_events();
     pv.players[0].hidden = pv.players[1].hidden = pvHidden;
-    pv.frame(dt, { ox: -camX, oy: camY, camX, camY, menu: menuMode || !!w.wd_ui_menu_active(), paused, won: won || !!window.__pvForceWon, restart: pvRestart, mirrorP: w.wd_mirror_progress(), endX: w.wd_game_scene(5), endY: w.wd_game_scene(4), screenW: W, events: n ? text(n).split("|") : [] });
+    pv.frame(dt, { ox: -camX, oy: camY, camX, camY, menu: menuMode || !!w.wd_ui_menu_active(), paused, won: won || !!window.__pvForceWon, restart: pvRestart, mirrorP: w.wd_mirror_progress(), endX: w.wd_game_scene(5), endY: w.wd_game_scene(4), screenW: W, frameKey: w.wd_frame_key(), events: n ? text(n).split("|") : [] });
     pvRestart = false;
   };
   // text objects: a frame named `@text` / `<size>|<text>` is drawn with the bitmap font (origin at the centre)
@@ -765,7 +815,14 @@ async function main() {
         GL.frame(fr, buf[o + 1] + ox0, buf[o + 2] + oy0, buf[o + 3], buf[o + 4], buf[o + 5], buf[o + 6], buf[o + 7], buf[o + 8], buf[o + 9]);
       }
       endfx.drawWall(ox0, oy0, w.wd_game_scene(5), w.wd_game_scene(4), iconColor("iconMainColor", "04FF00"), !menuMode && !w.wd_ui_menu_active() && !window.WD_EDITOR_ON, GL.frame);
+      const gb0 = 40 + tiles + count * 12;
+      const gc0 = buf[34] | 0, pc0 = buf[35] | 0;
+      if (pc0) drawParticles(buf, gb0 + gc0 * 31, pc0, ox0, oy0, true);
+      const gb = 40 + tiles + count * 12;
+      const gc = buf[34] | 0;
+      if (gc) drawGLGradients(buf, gb, gc, true);
       GL.view(1, 0);
+      if (gc) drawGLGradients(buf, gb, gc, false);
       GL.end();
     } else {
     // background
@@ -821,6 +878,11 @@ async function main() {
       drawFrame(fr, buf[o + 1] + ox, buf[o + 2] + oy, buf[o + 3], buf[o + 4], buf[o + 5], buf[o + 6], buf[o + 7], buf[o + 8], buf[o + 9]);
     }
     if (!useGL) endfx.drawWall(ox, oy, w.wd_game_scene(5), w.wd_game_scene(4), iconColor("iconMainColor", "04FF00"), !menuMode && !w.wd_ui_menu_active() && !window.WD_EDITOR_ON);
+    const gbase = base + tiles * 12 + count * 12;
+    const gcount = buf[34] | 0, pcount = buf[35] | 0;
+    if (gcount) drawGradients(buf, gbase, gcount);
+    const pbase = gbase + gcount * 31;
+    if (pcount) drawParticles(buf, pbase, pcount, ox, oy, false);
     pv.drawWorld(ox, oy);
     endfx.drawPortalParticles(ox, oy);
     for (; i < count; i++) {

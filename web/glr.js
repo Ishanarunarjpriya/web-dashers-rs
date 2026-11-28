@@ -136,6 +136,19 @@ export function createGL(canvas) {
       const tn = tint >= 0 && tint !== 0xffffff;
       push(P, tn ? ((tint >> 16) & 255) / 255 : 1, tn ? ((tint >> 8) & 255) / 255 : 1, tn ? (tint & 255) / 255 : 1, 1);
     },
+    /** one triangle with a per-corner colour (Phaser fillGradientStyle + fillTriangle) */
+    tri(c0, c1, c2, blend) {
+      setState(white, blend === 1 || blend === 4 ? 1 : 0);
+      const cs = [c0, c1, c2];
+      const o = n * 6 * STRIDE; n++;
+      for (let q = 0; q < 6; q++) {
+        const c = cs[[0, 1, 2, 0, 2, 1][q]];
+        data[o + q * STRIDE] = c[0]; data[o + q * STRIDE + 1] = c[1];
+        data[o + q * STRIDE + 2] = 0.5; data[o + q * STRIDE + 3] = 0.5;
+        data[o + q * STRIDE + 4] = c[2] / 255; data[o + q * STRIDE + 5] = c[3] / 255;
+        data[o + q * STRIDE + 6] = c[4] / 255; data[o + q * STRIDE + 7] = c[5] * c[4] / 255;
+      }
+    },
     /** a flat-coloured quad given by four corners [x0, y0, ...] */
     quad(pts, color, alpha, additive) {
       setState(white, additive ? 1 : 0);

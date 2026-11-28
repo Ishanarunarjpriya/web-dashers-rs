@@ -168,7 +168,7 @@ impl Game {
     pub fn fast_forward_triggers(&mut self, target_x: f64) {
         for ti in 0..self.trig.l.colors.len() {
             let t = self.trig.l.colors[ti].clone();
-            if t.touch { continue; }
+            if t.touch || t.b.ch { continue; }
             if t.x <= target_x {
                 self.cm.trigger_color(t.index, t.color, 0.0, t.copy, t.opacity);
                 self.set_channel_blending(t.index, t.blending.unwrap_or(false));
@@ -176,7 +176,7 @@ impl Game {
         }
         for ti in 0..self.trig.l.toggles.len() {
             let t = &self.trig.l.toggles[ti];
-            if t.touch || t.b.spawn_triggered { continue; }
+            if t.touch || t.b.spawn_triggered || t.b.ch { continue; }
             if t.x <= target_x { self.execute_toggle_pub(ti); } else { break; }
         }
         self.check_animation(target_x);
@@ -186,6 +186,7 @@ impl Game {
         self.check_instant_count(target_x);
         self.check_on_death(target_x);
         self.check_touch_triggers(target_x);
+        self.fast_forward_trigger_channels(target_x);
     }
 
     /// The trigger checks `loadLevel` makes right after spawning the objects.
@@ -415,7 +416,13 @@ impl Game {
             g.trig.meta[i].groups = gr;
         }
         g.trig.l = crate::triggers::build_lists(&objects);
+        for o in &objects {
+            if o.id.unwrap_or(0) == 3032 && g.trig.gen.keyframes.len() < 10000 {
+                g.trig.gen.keyframes.push(crate::level_advanced::Keyframe::parse(o));
+            }
+        }
         { let mut gs = std::mem::take(&mut g.trig.gen); crate::generic::build_generic_extras(&mut g.trig.l, &mut gs); g.trig.gen = gs; }
+        g.setup_trigger_channels();
         g.sp_load(&objects);
         g.settings = crate::settings::LevelSettings::parse(&level.settings);
         for (ch, c) in &g.settings.initial_colors { g.cm.set_initial_color(*ch, *c); }
@@ -1080,6 +1087,7 @@ impl Game {
         }
         if !self.end_camera_override { self.camera_y_block(q); }
         self.update_visibility(self.camera_x);
+        self.apply_custom_enter_effects(self.camera_x);
         if self.p.is_flying || self.p.is_swing { self.sim_for(false, |s| s.update_ship_rotation(q)); }
         if self.e.is_dual && (self.p2.is_flying || self.p2.is_swing) && !self.p2.is_dead { self.sim_for(true, |s| s.update_ship_rotation(q)); }
         if self.mirror.enabled { self.step_mirror(delta_ms / 1000.0); }
@@ -1105,6 +1113,7 @@ pub struct Checkpoint {
     pub time_warp: (f64, usize, Vec<i64>), pub dual_bounds_center_y: Option<f64>,
     pub dual_swing_gd_accel: bool, pub dual_swing_was_boosted: bool,
     pub gameplay_sideways: bool, pub direction: f64,
+    pub trigger_channel: i64, pub trigger_channel_reversed: std::collections::BTreeMap<i64, bool>,
 }
 
 impl Game {
@@ -1127,7 +1136,8 @@ impl Game {
             dual_on_ground: p2.on_ground, dual_on_ceiling: p2.on_ceiling, dual_can_jump: p2.can_jump, dual_is_jumping: p2.is_jumping,
             swing_gd_accel: p.gd_accel, swing_on_ceiling: p.on_ceiling, portal_free_mode: self.e.portal_free_mode,
             time_warp: self.save_time_warp(), dual_bounds_center_y: self.e.dual_bounds_center_y,
-            dual_swing_gd_accel: p2.gd_accel, dual_swing_was_boosted: p2.was_boosted, gameplay_sideways: self.trig.gen.gameplay_sideways, direction: if self.trig.gen.direction == -1.0 { -1.0 } else { 1.0 }
+            dual_swing_gd_accel: p2.gd_accel, dual_swing_was_boosted: p2.was_boosted, gameplay_sideways: self.trig.gen.gameplay_sideways, direction: if self.trig.gen.direction == -1.0 { -1.0 } else { 1.0 },
+            trigger_channel: self.trig.chans.active, trigger_channel_reversed: self.trig.chans.reversed.clone(),
         });
         true
     }
@@ -1188,6 +1198,7 @@ impl Game {
         self.e.floor_y = if self.e.fly_ground_active { if self.e.fly_visual_only { 0.0 } else { self.e.fly_floor_y.unwrap_or(f64::NAN) } } else { 0.0 };
         self.e.ceiling_y = self.e.fly_ceiling_y;
         self.trig.gen.gameplay_sideways = cp.gameplay_sideways;
+        if self.trig.chans.lists.is_some() { self.trig.chans.active = cp.trigger_channel; self.trig.chans.reversed = cp.trigger_channel_reversed.clone(); }
         self.trig.gen.direction = cp.direction;
         self.trig.gen.direction_dirty = true;
         self.trig.gen.sideways_world_x = 0.0;

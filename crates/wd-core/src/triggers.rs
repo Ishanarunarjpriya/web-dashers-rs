@@ -66,7 +66,7 @@ pub fn easing(ty: f64, rate: f64, x: f64) -> f64 {
 
 // ---- trigger definitions ----
 #[derive(Clone, Debug)]
-pub struct Base { pub uid: i64, pub spawn_triggered: bool, pub multi: bool, pub channel: i64, pub ord: i64, pub groups: Vec<i64> }
+pub struct Base { pub uid: i64, pub spawn_triggered: bool, pub multi: bool, pub channel: i64, pub ord: i64, pub groups: Vec<i64>, pub ch: bool }
 #[derive(Clone, Debug)]
 pub struct Move { pub b: Base, pub x: f64, pub y: f64, pub touch: bool, pub duration: f64, pub easing_type: f64, pub easing_rate: f64, pub target: i64,
     pub offset_x: f64, pub offset_y: f64, pub lock_x: bool, pub lock_y: bool, pub lock_cam_x: bool, pub lock_cam_y: bool }
@@ -192,7 +192,7 @@ pub fn build_lists(objects: &[LevelObject]) -> Lists {
         next_uid += 1;
         if !crate::objects::is_trigger_branch(id) { continue; }
         let _ = def;
-        let b = Base { uid, spawn_triggered: r_flag(o, "62", "0"), multi: r_flag(o, "87", "0"), channel: r_int(o, "170", 0.0) as i64, ord: r_int(o, "115", 0.0) as i64, groups: level_object_group_ids(o) };
+        let b = Base { uid, spawn_triggered: r_flag(o, "62", "0"), multi: r_flag(o, "87", "0"), channel: r_int(o, "170", 0.0) as i64, ord: r_int(o, "115", 0.0) as i64, groups: level_object_group_ids(o), ch: false };
         let (x, y) = (o.x * 2.0, o.y * 2.0);
         if id == 2016 {
             for g in raw(o, "57").map(|s| s.as_str()).unwrap_or("").split('.').filter_map(|v| parse_int(v)).filter(|v| *v > 0) {
@@ -366,6 +366,7 @@ pub struct Pos { pub player_x: f64, pub player_y: f64, pub camera_x: f64, pub ca
 
 #[derive(Default, Clone, Debug)]
 pub struct Triggers {
+    pub chans: crate::channels::Channels,
     /// `level._timeWarp` and the progress of the time warp triggers
     pub time_warp: f64, pub persistent_items: BTreeSet<i64>,
     pub center_cache: Option<BTreeMap<i64, (f64, f64)>>,
@@ -537,7 +538,7 @@ impl Game {
     }
 
     // ---- move ----
-    fn start_move(&mut self, ti: usize, remap: Option<&Remap>) {
+    pub(crate) fn start_move(&mut self, ti: usize, remap: Option<&Remap>) {
         if self.trig.dead(&self.trig.l.moves[ti].b) { return; }
         let p = self.trig.pos;
         let tg = rm_v(remap, self.trig.l.moves[ti].target);
@@ -550,7 +551,7 @@ impl Game {
             let ti = self.trig.move_idx;
             let t = &self.trig.l.moves[ti];
             if t.x > px { break; }
-            if !t.b.spawn_triggered && !t.touch { self.start_move(ti, None); }
+            if !t.b.spawn_triggered && !t.b.ch && !t.touch { self.start_move(ti, None); }
             self.trig.move_idx += 1;
         }
     }
@@ -618,7 +619,7 @@ impl Game {
     }
 
     // ---- rotate ----
-    fn start_rotate(&mut self, ti: usize, remap: Option<&Remap>) {
+    pub(crate) fn start_rotate(&mut self, ti: usize, remap: Option<&Remap>) {
         if self.trig.dead(&self.trig.l.rotates[ti].b) { return; }
         let t = &self.trig.l.rotates[ti];
         let total_deg = t.degrees + (t.times360 * 360.0);
@@ -631,7 +632,7 @@ impl Game {
             let ti = self.trig.rotate_idx;
             let t = &self.trig.l.rotates[ti];
             if t.x > px { break; }
-            if !t.b.spawn_triggered { self.start_rotate(ti, None); }
+            if !t.b.spawn_triggered && !t.b.ch { self.start_rotate(ti, None); }
             self.trig.rotate_idx += 1;
         }
     }
@@ -680,10 +681,11 @@ impl Game {
     }
 
     // ---- stop ----
-    fn execute_stop(&mut self, ti: usize, remap: Option<&Remap>) {
+    pub(crate) fn execute_stop(&mut self, ti: usize, remap: Option<&Remap>) {
         if self.trig.dead(&self.trig.l.stops[ti].b) { return; }
         let tg = rm_v(remap, self.trig.l.stops[ti].target);
         if tg <= 0 { return; }
+        self.stop_advanced(tg);
         self.trig.active_move.retain(|a| a.tg != tg);
         self.trig.active_rotate.retain(|a| a.tg != tg);
         self.trig.active_follow_y.retain(|a| a.tg != tg);
@@ -695,7 +697,7 @@ impl Game {
             let ti = self.trig.stop_idx;
             let t = &self.trig.l.stops[ti];
             if t.x > px { break; }
-            if !t.b.spawn_triggered && !t.touch { self.execute_stop(ti, None); }
+            if !t.b.spawn_triggered && !t.b.ch && !t.touch { self.execute_stop(ti, None); }
             self.trig.stop_idx += 1;
         }
     }
@@ -717,7 +719,7 @@ impl Game {
     pub fn reset_stop(&mut self) { self.trig.stop_idx = 0; self.trig.touch_stop.clear(); }
 
     // ---- follow player Y ----
-    fn start_follow_y(&mut self, ti: usize, remap: Option<&Remap>) {
+    pub(crate) fn start_follow_y(&mut self, ti: usize, remap: Option<&Remap>) {
         if self.trig.dead(&self.trig.l.follow_ys[ti].b) { return; }
         let tg = rm_v(remap, self.trig.l.follow_ys[ti].target);
         if tg <= 0 { return; }
@@ -749,7 +751,7 @@ impl Game {
             let ti = self.trig.follow_y_idx;
             let t = &self.trig.l.follow_ys[ti];
             if t.x > px { break; }
-            if !t.b.spawn_triggered && !t.touch { self.start_follow_y(ti, None); }
+            if !t.b.spawn_triggered && !t.b.ch && !t.touch { self.start_follow_y(ti, None); }
             self.trig.follow_y_idx += 1;
         }
     }
@@ -811,7 +813,7 @@ impl Game {
     pub fn reset_follow_y(&mut self) { self.trig.follow_y_idx = 0; self.trig.active_follow_y.clear(); self.trig.touch_follow_y.clear(); }
 
     // ---- follow ----
-    fn start_follow(&mut self, ti: usize, remap: Option<&Remap>) {
+    pub(crate) fn start_follow(&mut self, ti: usize, remap: Option<&Remap>) {
         if self.trig.dead(&self.trig.l.follows[ti].b) { return; }
         let (tg, fg) = { let t = &self.trig.l.follows[ti]; (rm_v(remap, t.target), rm_v(remap, t.follow_group)) };
         if tg <= 0 || fg <= 0 { return; }
@@ -825,7 +827,7 @@ impl Game {
             let ti = self.trig.follow_idx;
             let t = &self.trig.l.follows[ti];
             if t.x > px { break; }
-            if !t.b.spawn_triggered && !t.touch { self.start_follow(ti, None); }
+            if !t.b.spawn_triggered && !t.b.ch && !t.touch { self.start_follow(ti, None); }
             self.trig.follow_idx += 1;
         }
     }
@@ -883,7 +885,7 @@ impl Game {
     }
 
     /// `_activateSpawnedGroup`'s / `_applyColorTriggerFn`'s colour step. `spawned` = through a spawn trigger (uses `trig.duration` too).
-    fn apply_color_trigger(&mut self, ti: usize, spawned: bool) {
+    pub(crate) fn apply_color_trigger(&mut self, ti: usize, spawned: bool) {
         let t = self.trig.l.colors[ti].clone();
         let _ = spawned;
         self.cm.trigger_color(t.index, t.color, t.duration, t.copy, t.opacity);
@@ -898,7 +900,7 @@ impl Game {
             let ti = self.trig.color_idx;
             let t = &self.trig.l.colors[ti];
             if !(t.x <= px) { break; }
-            if !self.trig.dead(&t.b) && !t.touch && !t.b.spawn_triggered { fired.push(ti); }
+            if !self.trig.dead(&t.b) && !t.touch && !t.b.spawn_triggered && !t.b.ch { fired.push(ti); }
             self.trig.color_idx += 1;
         }
         for ti in fired { self.apply_color_trigger(ti, false); }
@@ -918,7 +920,7 @@ impl Game {
 
     pub fn reset_color(&mut self) { self.trig.color_idx = 0; self.trig.touch_color.clear(); self.fx.color_dirty = true; }
 
-    fn start_pulse(&mut self, ti: usize, remap: Option<&Remap>) {
+    pub(crate) fn start_pulse(&mut self, ti: usize, remap: Option<&Remap>) {
         if self.trig.dead(&self.trig.l.pulses[ti].b) { return; }
         if self.ldm { return; }
         let mut t = self.trig.l.pulses[ti].clone();
@@ -967,13 +969,13 @@ impl Game {
             let ti = self.trig.pulse_idx;
             let t = &self.trig.l.pulses[ti];
             if t.x > px { break; }
-            if !t.b.spawn_triggered { self.start_pulse(ti, None); }
+            if !t.b.spawn_triggered && !t.b.ch { self.start_pulse(ti, None); }
             self.trig.pulse_idx += 1;
         }
     }
 
     // ---- shake, player visibility, animation and enter-effect triggers ----
-    fn execute_shake(&mut self, ti: usize) {
+    pub(crate) fn execute_shake(&mut self, ti: usize) {
         if self.trig.dead(&self.trig.l.shakes[ti].b) { return; }
         let t = &self.trig.l.shakes[ti];
         let dur = js_max(0.0, or0(t.duration));
@@ -1009,7 +1011,7 @@ impl Game {
             let ti = self.trig.shake_idx;
             let t = &self.trig.l.shakes[ti];
             if t.x > px { break; }
-            if !t.b.spawn_triggered && !t.touch { self.execute_shake(ti); }
+            if !t.b.spawn_triggered && !t.b.ch && !t.touch { self.execute_shake(ti); }
             self.trig.shake_idx += 1;
         }
     }
@@ -1036,7 +1038,7 @@ impl Game {
         while self.trig.vis_idx < self.trig.l.player_vis.len() {
             let t = &self.trig.l.player_vis[self.trig.vis_idx];
             if t.x > px { break; }
-            if !t.b.spawn_triggered && !t.touch { self.trig.player_hidden = t.hide; }
+            if !t.b.spawn_triggered && !t.b.ch && !t.touch { self.trig.player_hidden = t.hide; }
             self.trig.vis_idx += 1;
         }
     }
@@ -1057,7 +1059,7 @@ impl Game {
     pub fn reset_player_vis(&mut self) { self.trig.vis_idx = 0; self.trig.touch_vis.clear(); self.trig.player_hidden = false; }
 
     /// `_executeAnimationTrigger`: the group's animated objects get the command (the renderer drains `anim_events`).
-    fn execute_animation(&mut self, ti: usize, remap: Option<&Remap>) {
+    pub(crate) fn execute_animation(&mut self, ti: usize, remap: Option<&Remap>) {
         if self.trig.dead(&self.trig.l.animations[ti].b) { return; }
         let t = &self.trig.l.animations[ti];
         let tv = if t.target.is_finite() { rm_v(remap, t.target as i64) as f64 } else { t.target };
@@ -1074,7 +1076,7 @@ impl Game {
             let ti = self.trig.anim_idx;
             let t = &self.trig.l.animations[ti];
             if t.x > px { break; }
-            if !t.b.spawn_triggered && !t.touch { self.execute_animation(ti, None); }
+            if !t.b.spawn_triggered && !t.b.ch && !t.touch { self.execute_animation(ti, None); }
             self.trig.anim_idx += 1;
         }
     }
@@ -1098,7 +1100,7 @@ impl Game {
         while self.trig.enter_idx < self.trig.l.enter_effects.len() {
             let t = &self.trig.l.enter_effects[self.trig.enter_idx];
             if !(t.x <= px) { break; }
-            if !t.b.spawn_triggered { self.trig.active_enter = t.effect; self.trig.active_exit = t.effect; }
+            if !t.b.spawn_triggered && !t.b.ch { self.trig.active_enter = t.effect; self.trig.active_exit = t.effect; }
             self.trig.enter_idx += 1;
         }
     }
@@ -1106,7 +1108,7 @@ impl Game {
     pub fn reset_enter_effect(&mut self) { self.trig.enter_idx = 0; self.trig.active_enter = 0; self.trig.active_exit = 0; self.sprite_reset_enter_effects(); }
 
     // ---- alpha (group opacity) triggers ----
-    fn start_alpha(&mut self, ti: usize, remap: Option<&Remap>) {
+    pub(crate) fn start_alpha(&mut self, ti: usize, remap: Option<&Remap>) {
         if self.trig.dead(&self.trig.l.alphas[ti].b) { return; }
         let g = rm_v(remap, self.trig.l.alphas[ti].target_group);
         let start = self.trig.group_opacity.get(&g).copied().unwrap_or(1.0);
@@ -1118,7 +1120,7 @@ impl Game {
             let ti = self.trig.alpha_idx;
             let t = &self.trig.l.alphas[ti];
             if t.x > px { break; }
-            if !t.b.spawn_triggered && !t.touch { self.start_alpha(ti, None); }
+            if !t.b.spawn_triggered && !t.b.ch && !t.touch { self.start_alpha(ti, None); }
             self.trig.alpha_idx += 1;
         }
     }
@@ -1197,7 +1199,7 @@ impl Game {
     }
 
     // ---- on death ----
-    fn arm_on_death(&mut self, ti: usize, remap: Option<&Remap>) {
+    pub(crate) fn arm_on_death(&mut self, ti: usize, remap: Option<&Remap>) {
         if self.trig.dead(&self.trig.l.on_deaths[ti].b) { return; }
         let ov = rm_opt(remap, self.trig.l.on_deaths[ti].target);
         if ov.is_some() || !self.trig.armed_on_death.iter().any(|e| e.0 == ti && e.1.is_none()) { self.trig.armed_on_death.push((ti, ov)); }
@@ -1220,7 +1222,7 @@ impl Game {
             let ti = self.trig.on_death_idx;
             let t = &self.trig.l.on_deaths[ti];
             if t.x > px { break; }
-            if !t.b.spawn_triggered && !t.touch { self.arm_on_death(ti, None); }
+            if !t.b.spawn_triggered && !t.b.ch && !t.touch { self.arm_on_death(ti, None); }
             self.trig.on_death_idx += 1;
         }
     }
@@ -1241,7 +1243,7 @@ impl Game {
     pub fn reset_on_death(&mut self) { self.trig.on_death_idx = 0; self.trig.armed_on_death.clear(); self.trig.touch_on_death.clear(); }
 
     // ---- touch (player input) triggers ----
-    fn arm_touch(&mut self, ti: usize, remap: Option<&Remap>) {
+    pub(crate) fn arm_touch(&mut self, ti: usize, remap: Option<&Remap>) {
         if self.trig.dead(&self.trig.l.touches[ti].b) { return; }
         let ov = rm_opt(remap, self.trig.l.touches[ti].target);
         if ov.is_some() || !self.trig.active_touch.iter().any(|e| e.ti == ti && e.ov.is_none()) { self.trig.active_touch.push(TouchEntry { ti, ov, holding: false }); }
@@ -1252,7 +1254,7 @@ impl Game {
             let ti = self.trig.touch_idx;
             let t = &self.trig.l.touches[ti];
             if t.x > px { break; }
-            if !t.b.spawn_triggered && !t.touch { self.arm_touch(ti, None); }
+            if !t.b.spawn_triggered && !t.b.ch && !t.touch { self.arm_touch(ti, None); }
             self.trig.touch_idx += 1;
         }
     }
@@ -1305,7 +1307,7 @@ impl Game {
     }
 
     // ---- item counts ----
-    fn execute_pickup(&mut self, ti: usize) {
+    pub(crate) fn execute_pickup(&mut self, ti: usize) {
         if self.trig.dead(&self.trig.l.pickups[ti].b) { return; }
         let (item, count) = { let t = &self.trig.l.pickups[ti]; (t.item_id, t.count) };
         if item == 0.0 || item.is_nan() { return; }
@@ -1320,7 +1322,7 @@ impl Game {
             let ti = self.trig.pickup_idx;
             let t = &self.trig.l.pickups[ti];
             if t.x > px { break; }
-            if !t.b.spawn_triggered && !t.touch { self.execute_pickup(ti); }
+            if !t.b.spawn_triggered && !t.b.ch && !t.touch { self.execute_pickup(ti); }
             self.trig.pickup_idx += 1;
         }
     }
@@ -1350,7 +1352,7 @@ impl Game {
         or0(self.trig.item_counts.get(&(item as i64)).copied().unwrap_or(0.0))
     }
 
-    fn arm_count(&mut self, ti: usize, remap: Option<&Remap>) {
+    pub(crate) fn arm_count(&mut self, ti: usize, remap: Option<&Remap>) {
         if self.trig.dead(&self.trig.l.counts[ti].b) { return; }
         let ov = rm_opt(remap, self.trig.l.counts[ti].target);
         if ov.is_some() || !self.trig.active_count.iter().any(|e| e.ti == ti && e.ov.is_none()) {
@@ -1387,7 +1389,7 @@ impl Game {
             let ti = self.trig.count_idx;
             let t = &self.trig.l.counts[ti];
             if t.x > px { break; }
-            if !t.b.spawn_triggered && !t.touch { self.arm_count(ti, None); }
+            if !t.b.spawn_triggered && !t.b.ch && !t.touch { self.arm_count(ti, None); }
             self.trig.count_idx += 1;
         }
     }
@@ -1407,7 +1409,7 @@ impl Game {
 
     pub fn reset_count(&mut self) { self.trig.count_idx = 0; self.trig.active_count.clear(); self.trig.touch_count.clear(); }
 
-    fn execute_instant_count(&mut self, ti: usize, remap: Option<&Remap>) {
+    pub(crate) fn execute_instant_count(&mut self, ti: usize, remap: Option<&Remap>) {
         if self.trig.dead(&self.trig.l.instant_counts[ti].b) { return; }
         let (item, target_count, activate, cmp, tg) = { let t = &self.trig.l.instant_counts[ti]; (t.item_id, t.target_count, t.activate, t.comparison, rm_v(remap, t.target)) };
         let current = self.item_count(item);
@@ -1422,7 +1424,7 @@ impl Game {
             let ti = self.trig.instant_idx;
             let t = &self.trig.l.instant_counts[ti];
             if t.x > px { break; }
-            if !t.b.spawn_triggered && !t.touch { self.execute_instant_count(ti, None); }
+            if !t.b.spawn_triggered && !t.b.ch && !t.touch { self.execute_instant_count(ti, None); }
             self.trig.instant_idx += 1;
         }
     }
@@ -1443,7 +1445,7 @@ impl Game {
     pub fn reset_instant_count(&mut self) { self.trig.instant_idx = 0; self.trig.touch_instant.clear(); }
 
     // ---- collision triggers ----
-    fn arm_collision(&mut self, ti: usize, remap: Option<&Remap>) {
+    pub(crate) fn arm_collision(&mut self, ti: usize, remap: Option<&Remap>) {
         if self.trig.dead(&self.trig.l.collisions[ti].b) { return; }
         let t = &self.trig.l.collisions[ti];
         let ov = rm_opt(remap, t.target);
@@ -1457,7 +1459,7 @@ impl Game {
             let ti = self.trig.collision_idx;
             let t = &self.trig.l.collisions[ti];
             if t.x > px { break; }
-            if !t.b.spawn_triggered && !t.touch { self.arm_collision(ti, None); }
+            if !t.b.spawn_triggered && !t.b.ch && !t.touch { self.arm_collision(ti, None); }
             self.trig.collision_idx += 1;
         }
     }
@@ -1502,7 +1504,7 @@ impl Game {
     // ---- toggle ----
     pub fn execute_toggle_pub(&mut self, ti: usize) { self.execute_toggle(ti, None); }
 
-    fn execute_toggle(&mut self, ti: usize, remap: Option<&Remap>) {
+    pub(crate) fn execute_toggle(&mut self, ti: usize, remap: Option<&Remap>) {
         if self.trig.dead(&self.trig.l.toggles[ti].b) { return; }
         let (tg, activate) = { let t = &self.trig.l.toggles[ti]; (rm_v(remap, t.target), t.activate) };
         self.toggle_group(tg, activate);
@@ -1513,7 +1515,7 @@ impl Game {
             let ti = self.trig.toggle_idx;
             let t = &self.trig.l.toggles[ti];
             if t.x > px { break; }
-            if !t.b.spawn_triggered && !t.touch { self.execute_toggle(ti, None); }
+            if !t.b.spawn_triggered && !t.b.ch && !t.touch { self.execute_toggle(ti, None); }
             self.trig.toggle_idx += 1;
         }
     }
@@ -1545,7 +1547,7 @@ impl Game {
     }
 
     // ---- spawn ----
-    fn queue_spawn(&mut self, ti: usize) {
+    pub(crate) fn queue_spawn(&mut self, ti: usize) {
         let remap = match &self.trig.l.spawns[ti].remap { Some(m) => RemapRef::Map(m.clone()), None => RemapRef::Null };
         let tg = self.trig.l.spawns[ti].target;
         self.queue_spawn_with(ti, tg, remap);
@@ -1575,7 +1577,7 @@ impl Game {
             let ti = self.trig.spawn_idx;
             let t = &self.trig.l.spawns[ti];
             if t.x > px { break; }
-            if !t.b.spawn_triggered && !t.touch { self.queue_spawn(ti); }
+            if !t.b.spawn_triggered && !t.b.ch && !t.touch { self.queue_spawn(ti); }
             self.trig.spawn_idx += 1;
         }
     }
@@ -1650,6 +1652,7 @@ impl Game {
         for i in matches!(instant_counts) { self.execute_instant_count(i, rr); }
         for i in matches!(collisions) { self.arm_collision(i, rr); }
         self.activate_spawned_generic(gid, remap);
+        self.activate_particles(gid);
     }
 
     pub fn step_spawn(&mut self, dt: f64) {
@@ -1753,6 +1756,11 @@ impl Game {
     pub fn trigger_state_json(&self) -> String {
         let t = &self.trig;
         let mut o = Obj::new();
+        let l = &t.l;
+        fn ci<T>(v: &[T], i: usize, ch: impl Fn(&T) -> bool) -> usize { v[..i.min(v.len())].iter().filter(|x| !ch(x)).count() }
+        fn cr<T>(v: &[T], i: usize, ch: impl Fn(&T) -> bool) -> i64 { if v.get(i).map_or(false, |x| ch(x)) { -1 } else { ci(v, i, ch) as i64 } }
+        macro_rules! ji { ($f:ident, $i:expr) => { ci(&l.$f, $i, |x| x.b.ch) }; }
+        macro_rules! jr { ($f:ident, $i:expr) => { cr(&l.$f, $i, |x| x.b.ch) }; }
         let offs: Vec<String> = t.offsets.iter().map(|(k, v)| format!("{}:[{},{}]", str_lit(&gkey(*k)), num(v.0), num(v.1))).collect();
         o.field("offsets", format!("{{{}}}", offs.join(",")));
         let rots: Vec<String> = t.rotations.iter().map(|(k, v)| format!("{}:[{},{},{}]", str_lit(&gkey(*k)), num(v.total_rad), v.center, v.lock_rotation)).collect();
@@ -1764,23 +1772,23 @@ impl Game {
         o.field("follow", format!("[{}]", fol.join(",")));
         let sp: Vec<String> = t.active_spawn.iter().map(|s| format!("[{},{},{},{},[{}]]", s.target, num(s.delay), num(s.elapsed), match &s.remap { RemapRef::Undef => 0, RemapRef::Null => 1, RemapRef::Map(_) => 2 }, match &s.remap { RemapRef::Map(m) => m.iter().map(|(a, b)| format!("[{},{}]", a, b)).collect::<Vec<_>>().join(","), _ => String::new() })).collect();
         o.field("spawnDelays", format!("[{}]", sp.join(",")));
-        o.field("idx", format!("[{},{},{},{},{},{},{},{},{},{},{},{},{}]", t.move_idx, t.rotate_idx, t.spawn_idx, t.stop_idx, t.toggle_idx, t.follow_y_idx, t.follow_idx, t.on_death_idx, t.touch_idx, t.pickup_idx, t.count_idx, t.instant_idx, t.collision_idx));
-        let ints = |v: &[usize]| format!("[{}]", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","));
-        o.field("armedOnDeath", ints(&t.armed_on_death.iter().map(|e| e.0).collect::<Vec<_>>()));
-        o.field("activeTouch", ints(&t.active_touch.iter().map(|e| e.ti).collect::<Vec<_>>()));
+        o.field("idx", format!("[{},{},{},{},{},{},{},{},{},{},{},{},{}]", ji!(moves, t.move_idx), ji!(rotates, t.rotate_idx), ji!(spawns, t.spawn_idx), ji!(stops, t.stop_idx), ji!(toggles, t.toggle_idx), ji!(follow_ys, t.follow_y_idx), ji!(follows, t.follow_idx), ji!(on_deaths, t.on_death_idx), ji!(touches, t.touch_idx), ji!(pickups, t.pickup_idx), ji!(counts, t.count_idx), ji!(instant_counts, t.instant_idx), ji!(collisions, t.collision_idx)));
+        let ints = |v: &[i64]| format!("[{}]", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","));
+        o.field("armedOnDeath", ints(&t.armed_on_death.iter().map(|e| jr!(on_deaths, e.0)).collect::<Vec<_>>()));
+        o.field("activeTouch", ints(&t.active_touch.iter().map(|e| jr!(touches, e.ti)).collect::<Vec<_>>()));
         o.field("holding", format!("[{}]", t.active_touch.iter().map(|e| e.holding.to_string()).collect::<Vec<_>>().join(",")));
-        o.field("activeCount", ints(&t.active_count.iter().map(|e| e.ti).collect::<Vec<_>>()));
-        o.field("activeCollision", format!("[{}]", t.active_collision.iter().map(|e| format!("[{},{}]", e.ti, e.colliding)).collect::<Vec<_>>().join(",")));
+        o.field("activeCount", ints(&t.active_count.iter().map(|e| jr!(counts, e.ti)).collect::<Vec<_>>()));
+        o.field("activeCollision", format!("[{}]", t.active_collision.iter().map(|e| format!("[{},{}]", jr!(collisions, e.ti), e.colliding)).collect::<Vec<_>>().join(",")));
         o.field("blending", format!("{{{}}}", self.channel_blending.iter().map(|(k, v)| format!("\"{}\":{}", k, v)).collect::<Vec<_>>().join(",")));
-        o.field("pulses", format!("[{}]", t.active_pulses.iter().map(|p| format!("[{},{},{}]", p.trig, num(p.elapsed), num(p.total))).collect::<Vec<_>>().join(",")));
-        o.field("groupOps", format!("[{}]", t.group_ops.iter().map(|(g, op)| format!("[{},{}]", g, op.map_or("null".to_string(), |(i, v)| format!("[{},{}]", i, num(v))))).collect::<Vec<_>>().join(",")));
-        o.field("shake", format!("[{},{},{},{},{}]", t.shake_idx, num(t.shake_off.0), num(t.shake_off.1), t.shake_state.map_or("null".to_string(), |s| format!("[{},{},{},{}]", num(s.strength), num(s.end_time), num(s.interval), if s.last_step.is_finite() { num(s.last_step) } else { "\"-inf\"".to_string() })), t.touch_shake.len()));
-        o.field("vis", format!("[{},{},{}]", t.vis_idx, t.player_hidden, t.touch_vis.len()));
-        o.field("anim", format!("[{},{},[{}]]", t.anim_idx, t.touch_anim.len(), t.anim_events.iter().map(|e| num(e.1)).collect::<Vec<_>>().join(",")));
-        o.field("enter", format!("[{},{},{}]", t.enter_idx, t.active_enter, t.active_exit));
-        o.field("colorIdx", format!("[{},{}]", t.color_idx, t.pulse_idx));
+        o.field("pulses", format!("[{}]", t.active_pulses.iter().map(|p| format!("[{},{},{}]", jr!(pulses, p.trig), num(p.elapsed), num(p.total))).collect::<Vec<_>>().join(",")));
+        o.field("groupOps", format!("[{}]", t.group_ops.iter().map(|(g, op)| format!("[{},{}]", g, op.map_or("null".to_string(), |(i, v)| format!("[{},{}]", jr!(pulses, i), num(v))))).collect::<Vec<_>>().join(",")));
+        o.field("shake", format!("[{},{},{},{},{}]", ji!(shakes, t.shake_idx), num(t.shake_off.0), num(t.shake_off.1), t.shake_state.map_or("null".to_string(), |s| format!("[{},{},{},{}]", num(s.strength), num(s.end_time), num(s.interval), if s.last_step.is_finite() { num(s.last_step) } else { "\"-inf\"".to_string() })), t.touch_shake.len()));
+        o.field("vis", format!("[{},{},{}]", ji!(player_vis, t.vis_idx), t.player_hidden, t.touch_vis.len()));
+        o.field("anim", format!("[{},{},[{}]]", ji!(animations, t.anim_idx), t.touch_anim.len(), t.anim_events.iter().map(|e| num(e.1)).collect::<Vec<_>>().join(",")));
+        o.field("enter", format!("[{},{},{}]", ji!(enter_effects, t.enter_idx), t.active_enter, t.active_exit));
+        o.field("colorIdx", format!("[{},{}]", ji!(colors, t.color_idx), ji!(pulses, t.pulse_idx)));
         o.field("groupOpacity", format!("{{{}}}", t.group_opacity.iter().map(|(k, v)| format!("{}:{}", str_lit(&gkey(*k)), num(*v))).collect::<Vec<_>>().join(",")));
-        o.field("alpha", format!("[{}]", std::iter::once(t.alpha_idx.to_string()).chain(t.active_alpha.iter().map(|a| format!("[{},{},{}]", a.trig, num(a.elapsed), num(a.start)))).collect::<Vec<_>>().join(",")));
+        o.field("alpha", format!("[{}]", std::iter::once(ji!(alphas, t.alpha_idx).to_string()).chain(t.active_alpha.iter().map(|a| format!("[{},{},{}]", jr!(alphas, a.trig), num(a.elapsed), num(a.start)))).collect::<Vec<_>>().join(",")));
         o.field("itemCounts", format!("{{{}}}", t.item_counts.iter().map(|(k, v)| format!("\"{}\":{}", k, num(*v))).collect::<Vec<_>>().join(",")));
         let off: Vec<String> = t.toggled_off.iter().map(|g| g.to_string()).collect();
         o.field("toggledOff", format!("[{}]", off.join(",")));
@@ -1792,28 +1800,28 @@ impl Game {
         let l = &self.trig.l;
         let b = |b: &Base| format!("\"uid\":{},\"spawnTriggered\":{},\"multiTrigger\":{},\"triggerChannel\":{},\"ord\":{},\"groups\":[{}]", b.uid, b.spawn_triggered, b.multi, b.channel, b.ord, b.groups.iter().map(|g| g.to_string()).collect::<Vec<_>>().join(","));
         let k = |g: i64| if g == NAN_KEY { "null".to_string() } else { g.to_string() };
-        let moves: Vec<String> = l.moves.iter().map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"duration\":{},\"easingType\":{},\"easingRate\":{},\"targetGroup\":{},\"offsetX\":{},\"offsetY\":{},\"lockX\":{},\"lockY\":{},\"lockCameraX\":{},\"lockCameraY\":{}}}",
+        let moves: Vec<String> = l.moves.iter().filter(|t| !t.b.ch).map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"duration\":{},\"easingType\":{},\"easingRate\":{},\"targetGroup\":{},\"offsetX\":{},\"offsetY\":{},\"lockX\":{},\"lockY\":{},\"lockCameraX\":{},\"lockCameraY\":{}}}",
             b(&t.b), num(t.x), num(t.y), t.touch, num(t.duration), num(t.easing_type), num(t.easing_rate), k(t.target), num(t.offset_x), num(t.offset_y), t.lock_x, t.lock_y, t.lock_cam_x, t.lock_cam_y)).collect();
-        let rotates: Vec<String> = l.rotates.iter().map(|t| format!("{{{},\"x\":{},\"targetGroup\":{},\"degrees\":{},\"duration\":{},\"easingType\":{},\"easingRate\":{},\"lockRotation\":{},\"times360\":{},\"centerGroup\":{}}}",
+        let rotates: Vec<String> = l.rotates.iter().filter(|t| !t.b.ch).map(|t| format!("{{{},\"x\":{},\"targetGroup\":{},\"degrees\":{},\"duration\":{},\"easingType\":{},\"easingRate\":{},\"lockRotation\":{},\"times360\":{},\"centerGroup\":{}}}",
             b(&t.b), num(t.x), t.target, num(t.degrees), num(t.duration), num(t.easing_type), num(t.easing_rate), t.lock_rotation, num(t.times360), t.center)).collect();
-        let spawns: Vec<String> = l.spawns.iter().map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{},\"delay\":{},\"randomDelay\":{},\"remap\":{}}}",
+        let spawns: Vec<String> = l.spawns.iter().filter(|t| !t.b.ch).map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{},\"delay\":{},\"randomDelay\":{},\"remap\":{}}}",
             b(&t.b), num(t.x), num(t.y), t.touch, k(t.target), num(t.delay), num(t.random_delay), t.remap.as_ref().map_or("null".to_string(), |m| format!("{{{}}}", m.iter().map(|(a, b)| format!("\"{}\":{}", a, b)).collect::<Vec<_>>().join(","))))).collect();
-        let stops: Vec<String> = l.stops.iter().map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, k(t.target))).collect();
-        let toggles: Vec<String> = l.toggles.iter().map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{},\"activate\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, k(t.target), t.activate)).collect();
-        let fys: Vec<String> = l.follow_ys.iter().map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{},\"speed\":{},\"delay\":{},\"offset\":{},\"maxSpeed\":{},\"duration\":{}}}",
+        let stops: Vec<String> = l.stops.iter().filter(|t| !t.b.ch).map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, k(t.target))).collect();
+        let toggles: Vec<String> = l.toggles.iter().filter(|t| !t.b.ch).map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{},\"activate\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, k(t.target), t.activate)).collect();
+        let fys: Vec<String> = l.follow_ys.iter().filter(|t| !t.b.ch).map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{},\"speed\":{},\"delay\":{},\"offset\":{},\"maxSpeed\":{},\"duration\":{}}}",
             b(&t.b), num(t.x), num(t.y), t.touch, k(t.target), num(t.speed), num(t.delay), num(t.offset), num(t.max_speed), num(t.duration))).collect();
-        let fols: Vec<String> = l.follows.iter().map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{},\"followGroup\":{},\"xMod\":{},\"yMod\":{},\"duration\":{}}}",
+        let fols: Vec<String> = l.follows.iter().filter(|t| !t.b.ch).map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{},\"followGroup\":{},\"xMod\":{},\"yMod\":{},\"duration\":{}}}",
             b(&t.b), num(t.x), num(t.y), t.touch, k(t.target), k(t.follow_group), num(t.x_mod), num(t.y_mod), num(t.duration))).collect();
-        let ods: Vec<String> = l.on_deaths.iter().map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{},\"activate\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, k(t.target), t.activate)).collect();
-        let tts: Vec<String> = l.touches.iter().map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{},\"toggleType\":{},\"dualTouch\":{},\"holdMode\":{},\"playerFilter\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, k(t.target), num(t.toggle_type), t.dual_touch, t.hold_mode, num(t.player_filter))).collect();
-        let pks: Vec<String> = l.pickups.iter().map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"itemId\":{},\"count\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, num(t.item_id), num(t.count))).collect();
-        let cts: Vec<String> = l.counts.iter().map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{},\"itemId\":{},\"targetCount\":{},\"activate\":{},\"multiActivate\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, k(t.target), num(t.item_id), num(t.target_count), t.activate, t.multi_activate)).collect();
-        let ics: Vec<String> = l.instant_counts.iter().map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{},\"itemId\":{},\"targetCount\":{},\"activate\":{},\"comparison\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, k(t.target), num(t.item_id), num(t.target_count), t.activate, num(t.comparison))).collect();
-        let cls: Vec<String> = l.collisions.iter().map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"blockA\":{},\"blockB\":{},\"targetGroup\":{},\"activate\":{},\"onExit\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, num(t.block_a), num(t.block_b), k(t.target), t.activate, t.on_exit)).collect();
+        let ods: Vec<String> = l.on_deaths.iter().filter(|t| !t.b.ch).map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{},\"activate\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, k(t.target), t.activate)).collect();
+        let tts: Vec<String> = l.touches.iter().filter(|t| !t.b.ch).map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{},\"toggleType\":{},\"dualTouch\":{},\"holdMode\":{},\"playerFilter\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, k(t.target), num(t.toggle_type), t.dual_touch, t.hold_mode, num(t.player_filter))).collect();
+        let pks: Vec<String> = l.pickups.iter().filter(|t| !t.b.ch).map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"itemId\":{},\"count\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, num(t.item_id), num(t.count))).collect();
+        let cts: Vec<String> = l.counts.iter().filter(|t| !t.b.ch).map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{},\"itemId\":{},\"targetCount\":{},\"activate\":{},\"multiActivate\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, k(t.target), num(t.item_id), num(t.target_count), t.activate, t.multi_activate)).collect();
+        let ics: Vec<String> = l.instant_counts.iter().filter(|t| !t.b.ch).map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{},\"itemId\":{},\"targetCount\":{},\"activate\":{},\"comparison\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, k(t.target), num(t.item_id), num(t.target_count), t.activate, num(t.comparison))).collect();
+        let cls: Vec<String> = l.collisions.iter().filter(|t| !t.b.ch).map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"blockA\":{},\"blockB\":{},\"targetGroup\":{},\"activate\":{},\"onExit\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, num(t.block_a), num(t.block_b), k(t.target), t.activate, t.on_exit)).collect();
         let bls: Vec<String> = l.blocks.iter().map(|t| format!("{{\"blockId\":{},\"dynamic\":{},\"x\":{},\"y\":{},\"half\":{},\"_eeGroups\":[{}]}}", num(t.block_id), t.dynamic, num(t.x), num(t.y), num(t.half), t.groups.iter().map(|g| g.to_string()).collect::<Vec<_>>().join(","))).collect();
         let hsvj = |h: Option<crate::colors::Hsv>| h.map_or("null".to_string(), |h| format!("{{\"h\":{},\"s\":{},\"v\":{},\"sAdd\":{},\"vAdd\":{}}}", num(h.h), num(h.s), num(h.v), h.s_add, h.v_add));
         let rgbj = |c: crate::colors::Rgb| format!("{{\"r\":{},\"g\":{},\"b\":{}}}", num(c.r), num(c.g), num(c.b));
-        let cols: Vec<String> = l.colors.iter().map(|t| {
+        let cols: Vec<String> = l.colors.iter().filter(|t| !t.b.ch).map(|t| {
             let mut s = format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"index\":{},\"color\":{},\"duration\":{},\"tintGround\":{}", b(&t.b), num(t.x), num(t.y), t.touch, t.index, rgbj(t.color), num(t.duration), t.tint_ground);
             if let Some(bl) = t.blending { s.push_str(&format!(",\"blending\":{}", bl)); }
             if let Some(op) = t.opacity { s.push_str(&format!(",\"opacity\":{}", num(op))); }
@@ -1821,13 +1829,13 @@ impl Game {
             s.push('}');
             s
         }).collect();
-        let pls: Vec<String> = l.pulses.iter().map(|t| format!("{{{},\"x\":{},\"targetGroup\":{},\"targetChannel\":{},\"targetType\":{},\"color\":{},\"fadeIn\":{},\"hold\":{},\"fadeOut\":{},\"hsv\":{},\"copySource\":{}}}",
+        let pls: Vec<String> = l.pulses.iter().filter(|t| !t.b.ch).map(|t| format!("{{{},\"x\":{},\"targetGroup\":{},\"targetChannel\":{},\"targetType\":{},\"color\":{},\"fadeIn\":{},\"hold\":{},\"fadeOut\":{},\"hsv\":{},\"copySource\":{}}}",
             b(&t.b), num(t.x), num(t.target_group), num(t.target_channel), num(t.target_type), rgbj(t.color), num(t.fade_in), num(t.hold), num(t.fade_out), hsvj(t.hsv), num(t.copy_source))).collect();
-        let shs: Vec<String> = l.shakes.iter().map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"duration\":{},\"strength\":{},\"interval\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, num(t.duration), num(t.strength), num(t.interval))).collect();
-        let pvs: Vec<String> = l.player_vis.iter().map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"hide\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, t.hide)).collect();
-        let ans: Vec<String> = l.animations.iter().map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{},\"animateId\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, num(t.target), num(t.animate_id))).collect();
-        let ees: Vec<String> = l.enter_effects.iter().map(|t| format!("{{{},\"x\":{},\"effect\":{}}}", b(&t.b), num(t.x), t.effect)).collect();
-        let als: Vec<String> = l.alphas.iter().map(|t| format!("{{{},\"x\":{},\"y\":{},\"duration\":{},\"targetGroup\":{},\"targetOpacity\":{}}}", b(&t.b), num(t.x), num(t.y), num(t.duration), k(t.target_group), num(t.target_opacity))).collect();
+        let shs: Vec<String> = l.shakes.iter().filter(|t| !t.b.ch).map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"duration\":{},\"strength\":{},\"interval\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, num(t.duration), num(t.strength), num(t.interval))).collect();
+        let pvs: Vec<String> = l.player_vis.iter().filter(|t| !t.b.ch).map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"hide\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, t.hide)).collect();
+        let ans: Vec<String> = l.animations.iter().filter(|t| !t.b.ch).map(|t| format!("{{{},\"x\":{},\"y\":{},\"touchTriggered\":{},\"targetGroup\":{},\"animateId\":{}}}", b(&t.b), num(t.x), num(t.y), t.touch, num(t.target), num(t.animate_id))).collect();
+        let ees: Vec<String> = l.enter_effects.iter().filter(|t| !t.b.ch).map(|t| format!("{{{},\"x\":{},\"effect\":{}}}", b(&t.b), num(t.x), t.effect)).collect();
+        let als: Vec<String> = l.alphas.iter().filter(|t| !t.b.ch).map(|t| format!("{{{},\"x\":{},\"y\":{},\"duration\":{},\"targetGroup\":{},\"targetOpacity\":{}}}", b(&t.b), num(t.x), num(t.y), num(t.duration), k(t.target_group), num(t.target_opacity))).collect();
         let gens = crate::generic::gen_list_json(&self.trig.l.generics);
         format!("{{\"generic\":{},\"timeWarp\":[],\"move\":[{}],\"rotate\":[{}],\"spawn\":[{}],\"stop\":[{}],\"toggle\":[{}],\"followY\":[{}],\"follow\":[{}],\"onDeath\":[{}],\"touch\":[{}],\"pickup\":[{}],\"count\":[{}],\"instantCount\":[{}],\"collision\":[{}],\"blocks\":[{}],\"color\":[{}],\"pulse\":[{}],\"alpha\":[{}],\"shake\":[{}],\"playerVis\":[{}],\"animation\":[{}],\"enterEffect\":[{}]}}",
             gens, moves.join(","), rotates.join(","), spawns.join(","), stops.join(","), toggles.join(","), fys.join(","), fols.join(","), ods.join(","), tts.join(","), pks.join(","), cts.join(","), ics.join(","), cls.join(","), bls.join(","), cols.join(","), pls.join(","), als.join(","), shs.join(","), pvs.join(","), ans.join(","), ees.join(","))

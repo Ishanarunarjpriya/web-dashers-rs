@@ -212,6 +212,7 @@ for (let li = 0; li < sources.length; li++) {
     }
     for (const k of OTHER) L[k] = []; // the kinds that are not ported
     for (const [kind, k] of Object.entries(LISTS)) if (kind !== "blocks" && kind !== "spawn") L[k].sort((a, b) => a.x - b.x);
+    L._setupTriggerChannels();
 
   }
   ctx.window.mainColor = 327424; ctx.window.secondaryColor = 64511;
