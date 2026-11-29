@@ -1141,7 +1141,7 @@ impl Game {
     }
 
     pub fn step_alpha(&mut self, dt: f64) {
-        let mut changed = false;
+        let mut changed: Vec<i64> = Vec::new();
         let mut i = 0;
         while i < self.trig.active_alpha.len() {
             self.trig.active_alpha[i].elapsed += dt;
@@ -1152,7 +1152,7 @@ impl Game {
             let op = a.start + (t.target_opacity - a.start) * progress;
             let clamped = js_max(0.0, js_min(1.0, op));
             let g = a.tg;
-            if self.trig.group_opacity.get(&g).copied() != Some(clamped) { changed = true; }
+            if self.trig.group_opacity.get(&g).copied() != Some(clamped) && !changed.contains(&g) { changed.push(g); }
             self.trig.group_opacity.insert(g, clamped);
             if progress >= 1.0 { self.trig.active_alpha.remove(i); } else { i += 1; }
         }

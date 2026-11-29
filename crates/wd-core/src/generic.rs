@@ -163,6 +163,7 @@ pub struct Gen {
     pub area: AreaParsed,
     pub adv: AdvFollowParsed,
     pub key: KeyTriggerParsed,
+    pub shader: crate::shaders::ShaderParsed,
 }
 
 fn g_raw<'a>(o: &'a LevelObject, k: i64) -> Option<&'a String> { raw(o, &k.to_string()) }
@@ -203,6 +204,7 @@ impl Gen {
             area: AreaParsed { id: 0, raw: o.clone(), groups: Vec::new(), effect_id: 0 },
             adv: AdvFollowParsed { follow_target: 0, p: BTreeMap::new(), x_only: false, y_only: false, steer_low_on: false, steer_high_on: false, target_dir: false, rotate_dir: false, start_speed_ref: 0, start_dir_ref: 0, start_mode: 0, control_id: 0, use_control_id: false, follow_id: 0, mode: 0 },
             key: KeyTriggerParsed { anim_group: 0, time_mod: 0.0, pos_x_mod: 0.0, pos_y_mod: 0.0, rot_mod: 0.0, scale_x_mod: 0.0, scale_y_mod: 0.0 },
+            shader: crate::shaders::ShaderParsed::default(),
         }
     }
 }
@@ -391,6 +393,7 @@ pub fn parse(o: &LevelObject, b: Base) -> Option<Gen> {
             t.target = g_int(o, 51, 0);
         }
         K::Gradient => t.gradient = GradientParsed::parse(o),
+        K::Shader => t.shader = crate::shaders::ShaderParsed::parse(o, id),
         K::Area => t.area = AreaParsed::parse(o, id),
         K::AdvFollow => t.adv = AdvFollowParsed::parse(o, id),
         K::KeyframeAnim => t.key = KeyTriggerParsed::parse(o),
@@ -559,6 +562,7 @@ pub struct GenState {
     pub adv: crate::level_advanced::AdvState,
     pub area: crate::level_areas::AreaState,
     pub particles: crate::level_particles::ParticleState,
+    pub shader: crate::shaders::ShaderState,
 }
 
 impl Default for GenState {
@@ -576,6 +580,7 @@ impl Default for GenState {
             adv: crate::level_advanced::AdvState::default(),
             area: crate::level_areas::AreaState::default(),
             particles: crate::level_particles::ParticleState::default(),
+            shader: crate::shaders::ShaderState::default(),
         }
     }
 }
@@ -882,6 +887,7 @@ impl Game {
             K::PlayerControl => self.trig.gen.pc_count += 1,
             K::Reset => self.fire_reset(e.target),
             K::Gradient => self.fire_gradient(ti),
+            K::Shader => self.fire_shader(ti),
             K::Area => self.fire_area(ti),
             K::AdvFollow | K::KeyframeAnim => self.fire_advanced(ti),
             _ => {}
@@ -1247,6 +1253,7 @@ impl Game {
         self.update_particles(raw_dt * 1000.0, dt * 60.0);
         self.update_gradients();
         self.step_trigger_anims(dt);
+        self.step_shaders(dt);
     }
 
     pub fn apply_group_scale_to_collider(&mut self, ci: usize, ids: &[i64], fx: &mut f64, fy: &mut f64) {

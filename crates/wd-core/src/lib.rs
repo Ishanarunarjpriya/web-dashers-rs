@@ -46,6 +46,7 @@ pub mod level_gradients;
 pub mod level_areas;
 pub mod level_advanced;
 pub mod level_particles;
+pub mod shaders;
 pub mod pdual;
 pub mod jsonread;
 pub mod visual;
@@ -281,6 +282,9 @@ pub unsafe extern "C" fn wd_game_load_level(ptr: *const u8, len: usize) -> usize
     *GAME.lock().unwrap() = Some(g);
     n
 }
+/// `getShaderUniforms()` for the frame as JSON (`null` when no shader effect is active)
+#[no_mangle]
+pub extern "C" fn wd_shader_uniforms() -> usize { out_str(with_game(|g| g.shader_uniforms_json())) }
 /// 2.2 visual triggers (gradients/areas/advanced/particles): parsed data and live state as JSON.
 #[no_mangle]
 pub extern "C" fn wd_v22_state() -> usize {

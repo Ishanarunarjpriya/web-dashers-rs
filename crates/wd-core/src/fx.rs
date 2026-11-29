@@ -28,6 +28,8 @@ pub struct Fx {
     pub invisible: Vec<InvisibleEntry>,
     pub active_invisible: Vec<usize>,
     pub alpha_force: bool,
+    pub alpha_pending: Vec<usize>,
+    pub color_pending: Vec<usize>,
     /// identity of the `_groupOpacity` object last applied (0 = never)
     pub alpha_applied_gen: u64,
     pub opacity_gen: u64,
@@ -237,13 +239,15 @@ impl Game {
 
     /// `sprite.setVisible(isVisible); sprite.active = isVisible` after a toggle
     pub(crate) fn sprite_toggle_group(&mut self, tg: i64) {
-        self.fx.alpha_force = true;
-        self.fx.color_dirty = true;
         if self.fx.sprites.is_empty() { return; }
         let list = match self.trig.group_anchors.get(&tg) { Some(l) => l.clone(), None => return };
         for si in list {
             let hidden_guide = self.guide_hidden(si);
             let vis = !hidden_guide && self.trig.anchors[si].toggled.is_empty();
+            if vis && !self.fx.sprites[si].active {
+                if !self.fx.color_pending.contains(&si) { self.fx.color_pending.push(si); }
+                if !self.fx.alpha_pending.contains(&si) { self.fx.alpha_pending.push(si); }
+            }
             let s = &mut self.fx.sprites[si];
             s.visible = vis;
             s.active = vis;
@@ -327,7 +331,7 @@ impl Game {
         if !list.contains(&si) { list.push(si); }
         self.fx.sprites[si].set_num("_eeSectionIndex", next as f64);
         if let Some(k) = self.fx.hide_key.get_mut(si) { if *k != -2 { *k = next as i64; } }
-        self.fx.color_dirty = true;
+        if !self.fx.color_pending.contains(&si) { self.fx.color_pending.push(si); }
         // `_placeFlatSprite` puts a sprite of a hidden section into that section's (new) container
         if self.fx.sprites[si].num("_eeLayer") != Some(2.0) {
             let shown = self.fx.vis_min >= 0 && next as i64 >= self.fx.vis_min && next as i64 <= self.fx.vis_max;
@@ -506,6 +510,7 @@ impl Game {
         if self.fx.color_applied != Some((self.fx.vis_min, self.fx.vis_max)) { dirty = true; }
         let mut full = dirty;
         self.fx.color_changed.clear();
+        if !self.fx.color_pending.is_empty() { dirty = true; }
         let watch = self.fx.watch.clone();
         for ch in watch {
             let hex = self.cm.get_hex(ch);
@@ -539,7 +544,19 @@ impl Game {
     /// `applyColorChannels(cm, onlyVisible = true)` (`_applyVisibleColorChannels`, with its dirty/partial-update cache)
     pub fn apply_color_channels(&mut self) {
         let (lo, hi) = (self.fx.vis_min, self.fx.vis_max);
-        if lo < 0 || hi < lo { return; }
+        if lo < 0 || hi < lo {
+            let chans: Vec<(i64, Vec<usize>)> = self.fx.channel_sprites.iter().map(|(k, v)| (*k, v.clone())).collect();
+            for (ch, list) in chans {
+                if list.is_empty() { continue; }
+                let hex = self.cm.get_hex(ch);
+                for si in list {
+                    if !self.fx.sprites[si].active || self.sprite_hidden(si) { continue; }
+                    if let Some(t) = self.fx.sprites[si].channel_tint(ch, hex, &self.cm) { self.fx.sprites[si].tint = Some(t); }
+                    self.apply_channel_alpha(si);
+                }
+            }
+            return;
+        }
         self.ensure_color_index();
         let (dirty, full) = self.colors_need_apply();
         if !dirty { return; }
@@ -554,8 +571,10 @@ impl Game {
                 let Some(list) = by.get(&ch) else { continue };
                 for &si in list { if done.insert(si) { self.tint_sprite(si); } }
             }
+            for si in std::mem::take(&mut self.fx.color_pending) { if !done.contains(&si) { self.tint_sprite(si); } }
             return;
         }
+        self.fx.color_pending.clear();
         let mut by: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
         for sec in lo..=hi {
             let list = match self.fx.sections.get(&(sec as u64)) { Some(l) => l.clone(), None => continue };
@@ -572,7 +591,9 @@ impl Game {
     /// the sprite half of `stepPulseTriggers`: the tint of every sprite in a pulsed group (or its restoration)
     pub(crate) fn apply_pulse_ops(&mut self) {
         let ops = self.trig.group_ops.clone();
-        if !ops.is_empty() { self.fx.color_dirty = true; }
+        for (gid, _) in ops.iter() {
+            if let Some(list) = self.fx.group_sprites.get(gid) { for &si in list { if !self.fx.color_pending.contains(&si) { self.fx.color_pending.push(si); } } }
+        }
         let mut base_by_channel: BTreeMap<i64, crate::colors::Rgb> = BTreeMap::new();
         for (gid, op) in ops {
             let list = match self.fx.group_sprites.get(&gid) { Some(l) => l.clone(), None => continue };
@@ -643,24 +664,50 @@ impl Game {
 
     // ---- alpha (group opacity) ----
     /// the sprite half of `stepAlphaTriggers`, run after the tweens advanced
-    pub fn apply_alpha(&mut self, changed_by_tween: bool) {
-        let mut changed = self.fx.alpha_force || self.fx.alpha_applied_gen != self.fx.opacity_gen || changed_by_tween;
+    fn top_opacity(&self, si: usize, fallback: Option<f64>) -> Option<f64> {
+        let mut op = fallback;
+        let mut last = f64::NEG_INFINITY;
+        for &g in &self.fx.ids[si] {
+            if let Some(&v) = self.trig.group_opacity.get(&g) {
+                if (g as f64) > last { last = g as f64; op = Some(v); }
+            }
+        }
+        op
+    }
+
+    fn apply_alpha_to(&mut self, si: usize, op: f64, glow: f64) {
+        let s = &mut self.fx.sprites[si];
+        let base = s.num("_eeOrigAlpha").unwrap_or(1.0);
+        let target = base * op * (if s.flag("_eeIsGlowSprite") { glow } else { 1.0 }) * s.num("_eeApproachAlpha").unwrap_or(1.0);
+        s.set_alpha(target);
+        if let Some(e) = s.num("_padEmitter") { let e = e as usize; self.fx.sprites[e].set_alpha(target); self.fx.sprites[e].visible = target > 0.01; }
+    }
+
+    pub fn apply_alpha(&mut self, changed_groups: Vec<i64>) {
+        let mut full = self.fx.alpha_force || self.fx.alpha_applied_gen != self.fx.opacity_gen;
         let glow = self.fx.glow_multiplier;
-        if self.fx.alpha_applied_glow != Some(glow) { changed = true; }
-        if !changed { return; }
+        if self.fx.alpha_applied_glow != Some(glow) { full = true; }
+        if !full && changed_groups.is_empty() && self.fx.alpha_pending.is_empty() { return; }
         self.fx.alpha_force = false;
         self.fx.alpha_applied_gen = self.fx.opacity_gen;
         self.fx.alpha_applied_glow = Some(glow);
-        let groups: Vec<(i64, f64)> = self.trig.group_opacity.iter().filter(|(k, _)| **k > 0).map(|(k, v)| (*k, *v)).collect();
-        for (gid, op) in groups {
+        let pending = std::mem::take(&mut self.fx.alpha_pending);
+        if !full {
+            for si in pending {
+                let s = &self.fx.sprites[si];
+                if !s.active || s.flag("_eeActive") || self.fx.ids[si].is_empty() { continue; }
+                if let Some(op) = self.top_opacity(si, None) { self.apply_alpha_to(si, op, glow); }
+            }
+        }
+        let gids: Vec<i64> = if full { self.trig.group_opacity.keys().copied().filter(|k| *k > 0).collect() } else { changed_groups };
+        for gid in gids {
+            let Some(&gop) = self.trig.group_opacity.get(&gid) else { continue };
             let list = match self.fx.group_sprites.get(&gid) { Some(l) => l.clone(), None => continue };
             for si in list {
-                let s = &mut self.fx.sprites[si];
+                let s = &self.fx.sprites[si];
                 if !s.active || s.flag("_eeActive") { continue; }
-                let base = s.num("_eeOrigAlpha").unwrap_or(1.0);
-                let target = base * op * (if s.flag("_eeIsGlowSprite") { glow } else { 1.0 }) * s.num("_eeApproachAlpha").unwrap_or(1.0);
-                s.set_alpha(target);
-                if let Some(e) = s.num("_padEmitter") { let e = e as usize; self.fx.sprites[e].set_alpha(target); self.fx.sprites[e].visible = target > 0.01; }
+                let op = if !full && self.fx.ids[si].len() > 1 { self.top_opacity(si, Some(gop)).unwrap_or(gop) } else { gop };
+                self.apply_alpha_to(si, op, glow);
             }
         }
     }
@@ -975,7 +1022,7 @@ impl Game {
             let edt = if self.fx.editor_mode { self.fx.ed_tint.get(si).copied().unwrap_or(-1.0) } else { -1.0 };
             buf.extend_from_slice(&[
                 self.fx.sprite_frame[si] as f64, mx, s.y, mrot, msx, s.scale_y, if self.fx.editor_mode && self.fx.ed_dim.get(si).copied().unwrap_or(false) { malpha * 0.25 } else { malpha },
-                if edt >= 0.0 { edt } else { s.tint.unwrap_or(-1.0) }, s.blend as f64, (s.flip_x as u8 | ((s.flip_y as u8) << 1)) as f64, top as f64, 0.0,
+                if edt >= 0.0 { edt } else { s.tint.unwrap_or(-1.0) }, s.blend as f64, (s.flip_x as u8 | ((s.flip_y as u8) << 1)) as f64, top as f64, gd_layer_for_depth(s.num("_eeZDepth").unwrap_or(0.0)),
             ]);
         }
         // ---- gradient quads: 4 corners (r,g,b,a) + 6 vertices + blend + depth + screen flag = 31 floats each ----
@@ -1230,4 +1277,10 @@ impl Game {
             }
         }
     }
+}
+
+/// `_gdLayerForDepth` of game-scene.js: the GD layer a depth belongs to (for the shader layer range)
+pub fn gd_layer_for_depth(d: f64) -> f64 {
+    if d < -10.5 { 3.0 } else if d < -7.5 { 4.0 } else if d < -3.0 { 5.0 } else if d < 4.5 { 6.0 } else if d < 7.5 { 7.0 }
+    else if d < 9.75 { 9.0 } else if d < 11.25 { 10.0 } else if d < 12.75 { 11.0 } else { 12.0 }
 }

@@ -1,13 +1,13 @@
 // Browser front end for the Rust port: the game (simulation, triggers, sprite state) runs in wasm, this file only draws what it hands over.
 import { AudioFx } from "./audio_fx.js";
 import { createEndFx } from "./endfx.js";
-import { createGL } from "./glr.js?v=20261128l";
+import { createGL } from "./glr.js?v=20261128o";
 import { showLoading } from "./loading.js";
 const params = new URLSearchParams(location.search);
 const LEVEL = params.get("level") || "1";
 const AUTO = params.get("auto");          // "N": play N frames without a keyboard (headless screenshots), jumping every ~JUMP frames
 const JUMP = Number(params.get("jump") || 0);
-const WASM = params.get("wasm") || "wd_core.wasm?v=20261128e";
+const WASM = params.get("wasm") || "wd_core.wasm?v=20261128m";
 const SHEETS = "../ref/assets/sheets/";
 const canvas = document.getElementById("c");
 const ctx = canvas.getContext("2d"); // transparent: the level layer is the WebGL canvas behind it
@@ -330,10 +330,11 @@ async function main() {
     }
   };
   const gradLayer = (buf, q) => buf[q + 30] ? (buf[q + 29] < 0 ? 0 : 3) : (buf[q + 29] < 7.5 ? 1 : 2);
-  const drawGLGradients = (buf, base, count, layer, ox, oy) => {
+  const drawGLGradients = (buf, base, count, layer, ox, oy, cls = null, gradClass = null) => {
     for (let i = 0; i < count; i++) {
       const q = base + i * 31;
       if (gradLayer(buf, q) !== layer) continue;
+      if (cls !== null && gradClass(q) !== cls) continue;
       const c = (o) => [buf[q + o], buf[q + o + 1], buf[q + o + 2], buf[q + o + 3]];
       const blend = buf[q + 28];
       const tl = [buf[q + 16], buf[q + 17]], tr = [buf[q + 18], buf[q + 19]], bl = [buf[q + 20], buf[q + 21]];
@@ -801,6 +802,7 @@ async function main() {
     }
     ctx.restore();
   };
+  let postFinish = null;
   const render = () => {
     fitCanvas();
     const n = w.wd_render_build();
@@ -813,7 +815,16 @@ async function main() {
     if (useGL) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); ctx.restore(); }
     // background
     if (useGL) {
+      let su = null;
+      if (!menuMode && !w.wd_ui_menu_active() && !window.WD_EDITOR_ON) { const st = text(w.wd_shader_uniforms()); if (st !== "null") su = JSON.parse(st); }
+      GL.shader(su);
+      const lmin = su ? su.layerMin : 1, lmax = su ? su.layerMax : 15;
+      const split = !!su && (lmin > 2 || lmax < 13);
+      const bgShaded = !!su && (lmin <= 1 || (!split && (buf[38] || 1) === 1 && (buf[39] || 0) === 0));
+      const shadedLayer = (layer) => !!su && (!split || (layer >= lmin && layer <= lmax));
+      const gdLayer = (d) => d < -10.5 ? 3 : d < -7.5 ? 4 : d < -3 ? 5 : d < 4.5 ? 6 : d < 7.5 ? 7 : d < 9.75 ? 9 : d < 11.25 ? 10 : d < 12.75 ? 11 : 12;
       GL.begin(shk[0], shk[1]);
+      GL.target(bgShaded);
       if (bgImg) { // the image over its own mirror, tiled (a TileSprite); the tint is a vertex colour
         const tw = bgImg.width, ih = bgImg.height, th = ih * 2, tint = buf[22] & 0xffffff;
         const tx = ((buf[20] % tw) + tw) % tw, ty = ((buf[21] % th) + th) % th;
@@ -822,22 +833,35 @@ async function main() {
       endfx.drawBack(GL);
       const base0 = 40 + tiles, ox0 = -camX + shakeX, oy0 = camY + shakeY;
       const gb = 40 + tiles + count * 12, gc = buf[34] | 0;
-      if (gc) drawGLGradients(buf, gb, gc, 0, 0, 0);
-      GL.view(buf[38] || 1, buf[39] || 0);
-      if (gc) drawGLGradients(buf, gb, gc, 1, ox0, oy0);
-      for (let k = 0; k < count; k++) {
-        const o = base0 + k * 12;
-        if (buf[o + 10] === 1) break;
-        const fr = frames[buf[o]]; if (!fr) continue;
-        GL.frame(fr, buf[o + 1] + ox0, buf[o + 2] + oy0, buf[o + 3], buf[o + 4], buf[o + 5], buf[o + 6], buf[o + 7], buf[o + 8], buf[o + 9]);
-      }
-      endfx.drawWall(ox0, oy0, w.wd_game_scene(5), w.wd_game_scene(4), iconColor("iconMainColor", "04FF00"), !menuMode && !w.wd_ui_menu_active() && !window.WD_EDITOR_ON, GL.frame);
       const pc0 = buf[35] | 0;
-      if (pc0) drawParticles(buf, gb + (buf[34] | 0) * 31, pc0, ox0, oy0, true);
-      if (gc) drawGLGradients(buf, gb, gc, 2, ox0, oy0);
-      GL.view(1, 0);
-      if (gc) drawGLGradients(buf, gb, gc, 3, 0, 0);
-      GL.end();
+      const layerClass = (layer) => shadedLayer(layer) ? 1 : layer < lmin ? 0 : 2;
+      const gradClass = (q) => layerClass(gdLayer(buf[q + 29]));
+      const pass = (cls) => {
+        if (gc) drawGLGradients(buf, gb, gc, 0, 0, 0, cls, gradClass);
+        GL.view(buf[38] || 1, buf[39] || 0);
+        if (gc) drawGLGradients(buf, gb, gc, 1, ox0, oy0, cls, gradClass);
+        for (let k = 0; k < count; k++) {
+          const o = base0 + k * 12;
+          if (buf[o + 10] === 1) break;
+          if (cls !== null && layerClass(buf[o + 11]) !== cls) continue;
+          const fr = frames[buf[o]]; if (!fr) continue;
+          GL.frame(fr, buf[o + 1] + ox0, buf[o + 2] + oy0, buf[o + 3], buf[o + 4], buf[o + 5], buf[o + 6], buf[o + 7], buf[o + 8], buf[o + 9]);
+        }
+        if (cls === null || cls === 1) {
+          endfx.drawWall(ox0, oy0, w.wd_game_scene(5), w.wd_game_scene(4), iconColor("iconMainColor", "04FF00"), !menuMode && !w.wd_ui_menu_active() && !window.WD_EDITOR_ON, GL.frame);
+          if (pc0) drawParticles(buf, gb + gc * 31, pc0, ox0, oy0, true);
+        }
+        if (gc) drawGLGradients(buf, gb, gc, 2, ox0, oy0, cls, gradClass);
+        GL.view(1, 0);
+        if (gc) drawGLGradients(buf, gb, gc, 3, 0, 0, cls, gradClass);
+      };
+      if (!su) { pass(null); GL.end(); }
+      else {
+        GL.target(false); pass(0);
+        GL.target(true); pass(1);
+        const finish = () => { GL.composite(); GL.target(false); pass(2); GL.end(); };
+        if (shadedLayer(8)) postFinish = finish; else finish();
+      }
     } else {
     // background
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
@@ -942,6 +966,13 @@ async function main() {
     };
     lineAt(buf[15], false); shadowAt(buf[15], false);
     if (buf[17]) { lineAt(buf[16], true); shadowAt(buf[16], true); }
+    if (postFinish) {
+      const f = postFinish; postFinish = null;
+      GL.target(true);
+      GL.liveCanvas(canvas, -shk[0], -shk[1]);
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); ctx.restore();
+      f();
+    }
     drawHitboxes();
     pv.drawScreen();
     return buf;

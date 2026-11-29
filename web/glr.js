@@ -1,6 +1,8 @@
 // The level layer (background, every normal-layer object, the end wall, the end rays) drawn with WebGL, as Phaser does:
 // one textured quad per sprite, the tint is a vertex colour, and sprites that share an atlas and a blend mode go out in one draw call.
 // Canvas 2D has no per-sprite tint, so it had to build a coloured copy of the image for every sprite and every colour step.
+import { GD_SHADER_SOURCE } from "./gd_shader.js?v=20261128m";
+
 export function createGL(canvas) {
   const gl = canvas.getContext("webgl", { alpha: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: "high-performance" });
   if (!gl) return null;
@@ -100,7 +102,158 @@ export function createGL(canvas) {
     P[ck++] = x; P[ck++] = y; P[ck++] = u / ctw; P[ck++] = v / cth;
   };
 
+  let post = null, postU = null, onFbo = false, fboCleared = false, liveTex = null;
+  const makePost = () => {
+    const p = gl.createProgram();
+    gl.attachShader(p, compile(gl.VERTEX_SHADER, `
+      attribute vec2 a_pos; varying vec2 outTexCoord;
+      void main() { outTexCoord = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }`));
+    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, GD_SHADER_SOURCE));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const fb = gl.createFramebuffer();
+    const quad = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    return { p, tex, fb, quad, w: 0, h: 0, loc: new Map(), aPos: gl.getAttribLocation(p, "a_pos") };
+  };
+  const uloc = (name) => { let l = post.loc.get(name); if (l === undefined) { l = gl.getUniformLocation(post.p, name); post.loc.set(name, l); } return l; };
+  const set1f = (n, a) => gl.uniform1f(uloc(n), a);
+  const set2f = (n, a, b) => gl.uniform2f(uloc(n), a, b);
+  const set3f = (n, a, b, c) => gl.uniform3f(uloc(n), a, b, c);
+  const set4f = (n, a, b, c, d) => gl.uniform4f(uloc(n), a, b, c, d);
+  const set1i = (n, a) => gl.uniform1i(uloc(n), a);
+  const applyUniforms = (u) => {
+    set1i("uMainSampler", 0);
+    set2f("_textureScale", 1, 1);
+    set2f("_textureScaleInv", 1, 1);
+    set1f("_screenAspect", u.aspect);
+    set1f("_screenAspectInv", 1 / u.aspect);
+    set2f("_pixelSize", u.pixelSize[0], u.pixelSize[1]);
+    set1f("_rowmod", u.rowmod);
+    set1f("_colmod", u.colmod);
+    set1f("_rowmodCalc", 1 - u.rowmod);
+    set1f("_colmodCalc", 1 - u.colmod);
+    set1f("_splitXStart", 0);
+    set1f("_splitXRange", 1);
+    set1f("_splitXRangeMult", 1);
+    set1f("_splitYStart", 0);
+    set1f("_splitYRange", 1);
+    set1f("_splitYRangeMult", 1);
+    set1f("_grayscaleValue", u.grayscale);
+    set3f("_grayscaleTint", u.grayscaleTint[0], u.grayscaleTint[1], u.grayscaleTint[2]);
+    set1i("_grayscaleUseLum", u.grayscaleUseLum ? 1 : 0);
+    set1f("_sepiaValue", u.sepia);
+    set4f("_invertColorValue", u.invert[0], u.invert[1], u.invert[2], u.invert[3]);
+    set1f("_hueShiftCosA", u.hueCos);
+    set1f("_hueShiftSinA", u.hueSin);
+    set3f("_colorChangeC", u.colorC[0], u.colorC[1], u.colorC[2]);
+    set3f("_colorChangeB", u.colorB[0], u.colorB[1], u.colorB[2]);
+    set1f("_chromaticXOff", u.chromaticX);
+    set1f("_chromaticYOff", u.chromaticY);
+    set1f("_cGRGBOffset", u.cgRGB);
+    set1f("_cGTime", u.cgTime);
+    set1f("_cGYOffset", u.cgYOffset);
+    set1f("_cGStrength", u.cgStrength);
+    set1f("_cGHeight", u.cgHeight);
+    set1f("_cGLineStrength", u.cgLineStrength);
+    set1f("_cGLineThick", u.cgLineThick);
+    set2f("_lensCircleOrigin", u.lensOrigin[0], u.lensOrigin[1]);
+    set1f("_lensCircleStart", u.lensStart);
+    set1f("_lensCircleEnd", u.lensEnd);
+    set1f("_lensCircleStrength", u.lensStrength);
+    set3f("_lensCircleTint", u.lensTint[0], u.lensTint[1], u.lensTint[2]);
+    set1i("_lensCircleAdditive", u.lensAdditive ? 1 : 0);
+    set2f("_bulgeOrigin", u.bulgeOrigin[0], u.bulgeOrigin[1]);
+    set1f("_bulgeValue", u.bulgeValue);
+    set1f("_bulgeValue2", u.bulgeValue2);
+    set1f("_bulgeRadius", u.bulgeRadius);
+    set2f("_radialBlurCenter", u.radialCenter[0], u.radialCenter[1]);
+    set1f("_radialBlurValue", u.radialValue);
+    set1f("_blurFade", u.blurFade);
+    set2f("_motionBlurValue", u.motionValue[0], u.motionValue[1]);
+    set1f("_motionBlurMult", u.motionMult);
+    set1i("_motionBlurDual", u.motionDual ? 1 : 0);
+    set1i("_blurUseRef", 0);
+    set1i("_blurOnlyEmpty", u.blurOnlyEmpty ? 1 : 0);
+    set1f("_blurIntensity", u.blurIntensity);
+    set1f("_glitchTop", u.glitch ? u.glitch.top : 0);
+    if (u.glitch) {
+      set1f("_glitchBot", u.glitch.bot);
+      set1f("_glitchXOffset", u.glitch.xOffset);
+      set2f("_glitchColOffset", u.glitch.colX, u.glitch.colY);
+      set1f("_glitchRnd", u.glitch.rnd);
+    }
+    set2f("_pinchValue", u.pinchValue[0], u.pinchValue[1]);
+    set2f("_pinchCenterPos", u.pinchCenter[0], u.pinchCenter[1]);
+    set2f("_pinchCalc1", u.pinchCalc[0], u.pinchCalc[1]);
+    set1f("_pinchRadius", u.pinchRadius);
+    const sl = u.shockLine;
+    set1f("_shockLineTime", sl ? sl.time : 0);
+    if (sl) {
+      set1f("_shockLineTime1", sl.time1);
+      set1f("_shockLineTime2", sl.time2);
+      set1f("_shockLineTime3", sl.time3);
+      set1f("_shockLineTime4", sl.time4);
+      set1i("_shockLineAxis", sl.axis ? 1 : 0);
+      set1i("_shockLineDirection", sl.direction ? 1 : 0);
+      set1i("_shockLineDual", sl.dual ? 1 : 0);
+      set1f("_shockLineWaves", sl.waves);
+      set2f("_shockLineStrength", sl.strength, sl.strength);
+      set1f("_shockLineCenter", sl.center);
+      set1f("_shockLineMaxDistVal", sl.maxDist);
+    }
+    const sw = u.shockWave;
+    set1f("_shockWaveTime", sw ? sw.time : 0);
+    if (sw) {
+      set1f("_shockWaveTime1", sw.time1);
+      set1f("_shockWaveTime2", sw.time2);
+      set1f("_shockWaveTime3", sw.time3);
+      set1f("_shockWaveTime4", sw.time4);
+      set1f("_shockWaveStrength", sw.strength);
+      set1f("_shockWaveWaves", sw.waves);
+      set2f("_shockWaveCenter", sw.center[0], sw.center[1]);
+      set1i("_shockWaveInvert", sw.invert ? 1 : 0);
+      set1f("_shockWaveMinSize", sw.minSize);
+      set1f("_shockWaveMaxSize", sw.maxSize);
+      set1f("_shockWaveMaxDistVal", sw.maxDist);
+    }
+  };
+  const bindMain = () => {
+    gl.useProgram(prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    for (const [loc, k, off] of [[aPos, 2, 0], [aUv, 2, 2], [aCol, 4, 4]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, k, gl.FLOAT, false, STRIDE * 4, off * 4); }
+  };
+  const runPost = () => {
+    flush();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); onFbo = false;
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.useProgram(post.p);
+    gl.bindBuffer(gl.ARRAY_BUFFER, post.quad);
+    for (const loc of [aUv, aCol]) if (loc !== post.aPos && loc >= 0) gl.disableVertexAttribArray(loc);
+    gl.enableVertexAttribArray(post.aPos);
+    gl.vertexAttribPointer(post.aPos, 2, gl.FLOAT, false, 0, 0);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, post.tex);
+    applyUniforms(postU);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    bindMain();
+  };
+
   const api = {
+    /** GD shader uniforms for this frame (`getShaderUniforms()`), or null for no post-processing; call before `begin` */
+    shaderOn() { return !!postU; },
+    shader(u) {
+      postU = u || null;
+      if (postU && !post) { try { post = makePost(); } catch (e) { console.warn("GD shader failed", e); postU = null; post = false; } }
+      if (post === false) postU = null;
+    },
     /** the world camera's zoom and rotation (degrees) around the screen centre; `view(1, 0)` turns it off */
     view(zoom, deg) {
       vOn = zoom !== 1 || deg !== 0;
@@ -109,11 +262,32 @@ export function createGL(canvas) {
     },
     begin(shakeX, shakeY) {
       offX = shakeX || 0; offY = shakeY || 0; n = 0; runStart = 0; runs.length = 0; curTex = null; curBlend = -1;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); onFbo = false; fboCleared = false;
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.uniform2f(uSize, W, H); gl.uniform2f(uOff, offX, offY);
       gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
     },
-    end() { flush(); },
+    end() { flush(); if (onFbo) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); onFbo = false; } },
+    /** draw into the shader's offscreen layer (true) or straight to the screen (false) */
+    target(fbo) {
+      if (!postU) return;
+      if (fbo === onFbo) return;
+      flush();
+      if (fbo) {
+        if (post.w !== canvas.width || post.h !== canvas.height) {
+          post.w = canvas.width; post.h = canvas.height;
+          gl.bindTexture(gl.TEXTURE_2D, post.tex);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, post.w, post.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, post.fb);
+          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, post.tex, 0);
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, post.fb);
+        if (!fboCleared) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); fboCleared = true; }
+      } else gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      onFbo = fbo;
+    },
+    /** run the GD shader over the offscreen layer and lay the result over the screen */
+    composite() { if (postU && fboCleared) runPost(); },
     /** `drawFrame` of main.js: a frame of an atlas (`fr = { img, d }`) with the same arguments */
     frame(fr, x, y, rot, sx, sy, alpha, tint, blend, flips) {
       const d = fr.d, f = d.frame, fw = f.w, fh = f.h, t = texFor(fr.img);
@@ -132,6 +306,20 @@ export function createGL(canvas) {
       setState(t, blend === 1 ? 1 : 0);
       const tn = tint >= 0 && tint !== 0xffffff;
       push(P, tn ? ((tint >> 16) & 255) / 255 : 1, tn ? ((tint >> 8) & 255) / 255 : 1, tn ? (tint & 255) / 255 : 1, Math.max(0, Math.min(1, alpha)));
+    },
+    /** a canvas whose pixels change every frame, uploaded fresh and drawn as a full rectangle */
+    liveCanvas(c, x, y) {
+      if (!liveTex) { liveTex = { tex: gl.createTexture(), w: 0, h: 0 }; gl.bindTexture(gl.TEXTURE_2D, liveTex.tex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
+      flush();
+      gl.bindTexture(gl.TEXTURE_2D, liveTex.tex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+      liveTex.w = c.width; liveTex.h = c.height;
+      let k = 0;
+      for (const [px, py, u, v] of [[x, y, 0, 0], [x + c.width, y, 1, 0], [x + c.width, y + c.height, 1, 1], [x, y + c.height, 0, 1]]) { P[k++] = px; P[k++] = py; P[k++] = u; P[k++] = v; }
+      setState(liveTex, 0);
+      push(P, 1, 1, 1, 1);
+      flush();
     },
     /** a whole image (or canvas) as a rectangle, optionally mirrored vertically */
     image(img, x, y, w, h, tint, flipV) {

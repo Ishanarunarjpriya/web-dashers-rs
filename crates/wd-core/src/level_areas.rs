@@ -239,6 +239,8 @@ impl Game {
             }
         }
         self.trig.gen.area.bases[si] = None;
+        if !self.fx.alpha_pending.contains(&si) { self.fx.alpha_pending.push(si); }
+        if !self.fx.color_pending.contains(&si) { self.fx.color_pending.push(si); }
     }
 
     fn restore_enter_sprite(&mut self, si: usize) {
