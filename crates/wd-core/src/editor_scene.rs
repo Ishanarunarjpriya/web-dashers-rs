@@ -720,6 +720,9 @@ impl Ui {
         let ed_objects = &self.ed.level.objects;
         let music = crate::with_game(|g| {
             g.sp_load(ed_objects.iter().map(|o| &o.o));
+            // start positions as the editor has them now (their options can be edited after the level was loaded)
+            g.start_positions = ed_objects.iter().filter(|o| matches!(o.o.id, Some(31) | Some(34))).map(|o| { let o = &o.o; crate::game::StartPos { x: 2.0 * o.x, y: 2.0 * o.y, game_mode: o.game_mode, mini: o.mini_mode, speed: o.speed, dual: o.dual_mode, mirrored: o.mirrored, gravity_flipped: o.flip_gravity } }).collect();
+            g.start_positions.sort_by(|a, b| (a.x - b.x).partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal));
             g.fx.editor_mode = false;
             g.fx.vis_min = -1; g.fx.vis_max = -1; // the editor view shows every section; the game culls again
             g.level_won = false; g.end_camera_override = false; g.end_cam = None;
