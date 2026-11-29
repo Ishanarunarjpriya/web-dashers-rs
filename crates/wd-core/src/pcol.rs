@@ -336,9 +336,12 @@ impl<'a> Sim<'a> {
             if let Some(r) = circle {
                 let (dx, dy) = (piece_width - x, players_y - y);
                 broad_hit = (dx * dx + dy * dy) <= (r + broad_size) * (r + broad_size);
-            } else if ty == T_HAZARD && rot % 360.0 != 0.0 {
+            } else if ty == T_HAZARD && rot % 90.0 != 0.0 {
                 let player_rotation = if self.p.is_wave { 0.0 } else { -self.p.rotation * 180.0 / std::f64::consts::PI };
-                broad_hit = (piece_width - x).abs() < broad_size + w / 2.0 && (players_y - y).abs() < broad_size + h / 2.0
+                let nearest = js_round(rot / 90.0) * 90.0;
+                let swap = nearest % 180.0 != 0.0;
+                let (broad_w, broad_h) = if swap { (h, w) } else { (w, h) };
+                broad_hit = (piece_width - x).abs() < broad_size + broad_w / 2.0 && (players_y - y).abs() < broad_size + broad_h / 2.0
                     && Self::rotated_rectangles_overlap(piece_width, players_y, broad_size, broad_size, player_rotation, x, y, w / 2.0, h / 2.0, -rot);
             } else {
                 broad_hit = !(piece_width + broad_size <= rl) && !(piece_width - broad_size >= rr) && !(players_y + broad_size <= rt) && !(players_y - broad_size >= rb);
