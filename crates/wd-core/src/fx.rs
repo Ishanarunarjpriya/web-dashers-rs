@@ -1039,8 +1039,16 @@ impl Game {
         // ---- particles: frame, x, y, rot, sx, sy, alpha, tint, additive = 9 floats each ----
         let pcount = self.fx.particle_draws.len();
         buf[35] = pcount as f64;
+        let mp = if self.mirror.enabled { self.mirror_progress() } else { 0.0 };
+        let (sw, cam, shake) = (self.screen_width, self.camera_x, self.trig.shake_off.0);
         for p in &self.fx.particle_draws {
-            buf.extend_from_slice(&[p.frame as f64, p.x, p.y, p.rot, p.sx, p.sy, p.alpha, p.tint as f64, if p.additive { 1.0 } else { 0.0 }]);
+            let (x, rot, sx) = if mp <= 0.0 { (p.x, p.rot, p.sx) }
+                else if mp >= 1.0 { (sw - p.x + 2.0 * cam - 2.0 * shake, -p.rot, -p.sx) }
+                else {
+                    let x = p.x + mp * (sw - 2.0 * (p.x - cam + shake));
+                    if mp >= 0.5 { (x, -p.rot, -p.sx) } else { (x, p.rot, p.sx) }
+                };
+            buf.extend_from_slice(&[p.frame as f64, x, p.y, rot, sx, p.sy, p.alpha, p.tint as f64, if p.additive { 1.0 } else { 0.0 }]);
         }
         let n = buf.len();
         self.fx.render_buf = buf;

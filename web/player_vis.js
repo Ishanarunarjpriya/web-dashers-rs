@@ -999,7 +999,7 @@
       drawWorld(ox, oy, o) {
         for (const v of players) {
           if (v.index === 1 && players[0].s[25] === 0) continue;
-          const E = v.em, dsq = (n, x, y, s, a, t, add) => drawSquare(n, x, y, s, a, t, add);
+          const E = v.em, dsq = (n, x, y, s, a, t, add) => drawSquare(n, this.mx(x), y, s, a, t, add);
           { const t0 = performance.now(); streakDraw(v, ox, oy); const P = window.__prof; if (P) { P.wvT = (P.wvT || 0) * 0.95 + (performance.now() - t0) * 0.05; P.wvN = v.wave.pts.length; } }
           E.ground.draw(dsq, ox, oy); E.fly.draw(dsq, ox, oy); E.fly2.draw(dsq, ox, oy); E.drag.draw(dsq, ox, oy);
           this.drawFx(v, ox, oy, false);
@@ -1017,31 +1017,33 @@
       drawTop(ox, oy, o) {
         for (const v of players) {
           if (v.index === 1 && players[0].s[25] === 0) { /* the second player is not shown */ } else { const t0 = performance.now(); waveDraw(v, ox, oy); const P = window.__prof; if (P) { P.wvT = (P.wvT || 0) * 0.95 + (performance.now() - t0) * 0.05; P.wvN = v.wave.pts.length; } } // the wave trail lives in the level's top container now
-          const dsq = (n, x, y, s, a, t, add) => drawSquare(n, x, y, s, a, t, add);
+          const dsq = (n, x, y, s, a, t, add) => drawSquare(n, this.mx(x), y, s, a, t, add);
           v.em.land1.draw(dsq, ox, oy); v.em.land2.draw(dsq, ox, oy);
           this.drawFx(v, ox, oy, true, o);
         }
       },
       // screen-space death effects (drawn last)
       drawScreen() { for (const v of players) drawDeath(v); },
+      mx(x) { return this.mirrorP ? x + (W - 2 * x) * this.mirrorP : x; },
       drawFx(v, ox, oy, top, o) {
+        const mx = (x) => this.mx(x), mf = this.mirrorP >= 0.5 ? -1 : 1;
         for (const f of v.fx) {
           const t = clamp(f.t / f.dur, 0, 1);
           if (f.type === "ring" && top) {
             const radius = 10 + (1 - (1 - t) * (1 - t)) * (f.max - 10), alpha = Math.max(0, 1 - (1 - (1 - t) * (1 - t)));
             ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = alpha; ctx.fillStyle = "#" + (f.color & 0xffffff).toString(16).padStart(6, "0");
-            ctx.beginPath(); ctx.arc(f.x + ox, f.y + oy, radius, 0, TAU); ctx.fill(); ctx.restore();
+            ctx.beginPath(); ctx.arc(mx(f.x + ox), f.y + oy, radius, 0, TAU); ctx.fill(); ctx.restore();
           } else if (f.type === "tpold" && !top) {
             const e = 1 - Math.pow(1 - t, 3), s = lerp(0.85, 0.03, e);
             ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = 0.45 * (1 - e); ctx.fillStyle = "#" + (f.color & 0xffffff).toString(16).padStart(6, "0");
-            ctx.beginPath(); ctx.arc(f.x + ox, f.y + oy, 30 * s, 0, TAU); ctx.fill(); ctx.restore();
+            ctx.beginPath(); ctx.arc(mx(f.x + ox), f.y + oy, 30 * s, 0, TAU); ctx.fill(); ctx.restore();
           } else if (f.type === "tpnew" && !top) {
             const e = 1 - Math.pow(1 - t, 3), s = lerp(1.25, 0.05, e), x = f.x + (f.mir ? 28 : -28) * e;
             ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = 1 - e; ctx.fillStyle = "#" + (f.color & 0xffffff).toString(16).padStart(6, "0");
-            ctx.beginPath(); ctx.arc(x + ox, f.y + oy, 44 * s, 0, TAU); ctx.fill(); ctx.restore();
+            ctx.beginPath(); ctx.arc(mx(x + ox), f.y + oy, 44 * s, 0, TAU); ctx.fill(); ctx.restore();
           } else if (f.type === "tpdash" && !top) {
             const idx = Math.min(8, Math.max(1, Math.floor(t * 8) + 1)), fr = getFrame(`spiderDash_${String(idx).padStart(3, "0")}.png`);
-            if (fr) drawFrame({ img: fr.img, d: fr.d }, f.x + ox, f.y + oy, (f.up ? 90 : -90) * Math.PI / 180, Math.max(0.12, f.len / 400), 0.8, Math.max(0, 1 - t), f.color, 1, 0);
+            if (fr) drawFrame({ img: fr.img, d: fr.d }, mx(f.x + ox), f.y + oy, (f.up ? 90 : -90) * Math.PI / 180, Math.max(0.12, f.len / 400), 0.8 * mf, Math.max(0, 1 - t), f.color, 1, 0);
           } else if (f.type === "grav" && top && o) {
             const sh = 640, startY = f.up ? sh + 95 : -95, targetY = f.up ? -95 : sh + 95, e = 1 - (1 - t) * (1 - t), cy = lerp(startY, targetY, e), al = 1 - e;
             const fr = getFrame("gravityLine_001.png") || null;
