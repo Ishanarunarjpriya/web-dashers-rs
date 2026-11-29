@@ -7,7 +7,7 @@ const params = new URLSearchParams(location.search);
 const LEVEL = params.get("level") || "1";
 const AUTO = params.get("auto");          // "N": play N frames without a keyboard (headless screenshots), jumping every ~JUMP frames
 const JUMP = Number(params.get("jump") || 0);
-const WASM = params.get("wasm") || "wd_core.wasm?v=20261129l";
+const WASM = params.get("wasm") || "wd_core.wasm?v=20261130c";
 const SHEETS = "../ref/assets/sheets/";
 const canvas = document.getElementById("c");
 const ctx = canvas.getContext("2d"); // transparent: the level layer is the WebGL canvas behind it
@@ -678,9 +678,15 @@ async function main() {
   const doResume = () => { if (!paused) return; paused = false; w.wd_ui_pause(0, 0, 0, 0, 0); if (ac) ac.resume(); };
   const OPT_DEFAULTS = { noclip: 0, showPercentage: 1, percentDecimals: 0, showHitboxes: 0, progressBar: 0, hitboxTrail: 0, showFPS: 0, hidePauseBtn: 0, hidePracticeUI: 0, solidWaveTrail: 0, noclipAccuracy: 0, hitboxesOnDeath: 0, createObjectIds: 0, showObjectIds: 0, showCPS: 0, speedHack: 1, respawnDelay: 1, macroBot: 0, practiceMusicSync: 0, enableLDM: 0, showGlow: 1, enablePortalGuide: 1, enableOrbGuide: 0, enableMiniIcon: 0, cullDistance: 3 };
   let settingsRaw = null, settingsVal = {};
+  // number options keep the ranges of their boxes (a stored 0, 1e300 or text would otherwise break the Options page and the sim)
+  const NUM_RANGES = { speedHack: [0.1, 10, 1], respawnDelay: [0, 10, 1], cullDistance: [0, 3, 0] };
+  const cleanSettings = (v) => {
+    for (const [k, [lo, hi, d]] of Object.entries(NUM_RANGES)) { if (!(k in v)) continue; const n = typeof v[k] === "number" || typeof v[k] === "string" ? Number(v[k]) : NaN; v[k] = Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; }
+    return v;
+  };
   const readSettings = () => { // parsed again only when the stored text changed
     let raw = null; try { raw = localStorage.getItem("gd_settings"); } catch (e) {}
-    if (raw !== settingsRaw || raw === null) { settingsRaw = raw; try { settingsVal = JSON.parse(raw || "{}") || {}; } catch (e) { settingsVal = {}; } }
+    if (raw !== settingsRaw || raw === null) { settingsRaw = raw; try { settingsVal = cleanSettings(JSON.parse(raw || "{}") || {}); } catch (e) { settingsVal = {}; } }
     return settingsVal;
   };
   // gd_settings -> gameplay (noclip, speed hack, respawn delay, smart start pos) and HUD (percentage, bar, pause button, practice UI)

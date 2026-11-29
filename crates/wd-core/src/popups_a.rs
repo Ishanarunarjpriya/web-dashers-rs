@@ -347,10 +347,10 @@ impl Ui {
         let fr = self.shape(Kind::RoundRect, -aw / 2.0, ay - ah / 2.0, aw, ah, 0x000000, 0.18, 1000.3, "pa_cr");
         { let n = self.node(fr); n.radius = 8.0; n.parent = Some(root); }
         // (text, scale, font)
-        let entries: [(&str, f64, &str); 14] = [
+        let entries: [(&str, f64, &str); 15] = [
             ("Made by RobTop Games", 0.8, "goldFont"), ("Lead Developers:", 0.9, "bigFont"), ("breadbb, PinkDev, rohanis0000,", 0.7, "goldFont"), ("Lasokar, and aloaf", 0.7, "goldFont"),
             ("Former Developers:", 0.9, "bigFont"), ("bog, AntiMatter, and arbstro", 0.7, "goldFont"), ("Contributors:", 0.9, "bigFont"), ("t0nchi7, Itzar, zainojdaf,", 0.7, "goldFont"),
-            ("Ameth7st, and CoraBitz", 0.7, "goldFont"), ("we love you cora <3", 0.4, "bigFont"), ("Playtesters:", 0.9, "bigFont"), ("Ameth7st, Altruist,", 0.7, "goldFont"),
+            ("Ameth7st, CoraBitz,", 0.7, "goldFont"), ("and The Altruist", 0.7, "goldFont"), ("we love you cora <3", 0.4, "bigFont"), ("Playtesters:", 0.9, "bigFont"), ("Ameth7st, The Altruist,", 0.7, "goldFont"),
             ("and Piefaceluke", 0.7, "goldFont"), ("© 2026 RobTop Games. All rights reserved.", 0.4, "Arial"),
         ];
         let total: f64 = entries.iter().map(|e| (32.0 * e.1).round() + 10.0).sum();

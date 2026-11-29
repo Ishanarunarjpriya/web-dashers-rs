@@ -131,7 +131,7 @@ impl<'a> Sim<'a> {
         }
         let slope_angle = m::atan(steepness);
         let offset = player_size / m::cos(slope_angle);
-        let slope_intersection = was_on_slope && self.p.gd_last_slope_obj != Some(c.uid) && self.p.gd_last_slope_top != Some(is_floor_top);
+        let slope_intersection = was_on_slope && self.p.gd_last_slope_obj != Some(c.uid) && self.p.gd_last_slope_top != Some(is_floor_top) && (!self.p.is_flying || (piece_width >= min_x && piece_width <= max_x));
         let tolerance = if slope_intersection { 40.0 * if self.p.is_mini { 0.6 } else { 1.0 } } else { 0.0 };
         let mut target;
         if !is_floor_top {
@@ -178,6 +178,7 @@ impl<'a> Sim<'a> {
             }
             return SlopeResult { landed: false, died: true, ..Default::default() };
         }
+        if ship && self.p.gd_last_slope_obj != Some(c.uid) && (piece_width < min_x || piece_width > max_x) { return SlopeResult::none(); }
         let special = !slope_intersection && sliding_down && (if ship { !holding } else if ufo || wave || self.p.is_swing { true } else { !self.p.is_jumping });
         let touching = if upside_down { players_y > target } else { players_y < target };
         let mut within = !ship && special && (if upside_down { players_y > target - stick } else { players_y < target + stick });

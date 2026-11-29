@@ -128,7 +128,7 @@
       cfg.ldm = !!s.enableLDM; cfg.miniIcon = !!s.enableMiniIcon; cfg.solidWave = !!s.solidWaveTrail; cfg.showHitboxes = !!s.showHitboxes;
     };
     loadCfg();
-    const equippedBases = () => [...new Set([cfg.player, cfg.ship, cfg.ball, cfg.wave, cfg.bird, cfg.spider, cfg.robot, cfg.swing].map((n) => iconBaseOf(n + "_001.png")).filter(Boolean))];
+    const equippedBases = () => [...new Set(["player_02", cfg.player, cfg.ship, cfg.ball, cfg.wave, cfg.bird, cfg.spider, cfg.robot, cfg.swing].map((n) => iconBaseOf(n + "_001.png")).filter(Boolean))];
 
     const extraSheets = {};
     const loadSheet = async (name) => {
@@ -268,7 +268,7 @@
         const sxs = mir ? -1 : 1, sys = gf ? -1 : 1;
         const cubeName = cfg.miniIcon && p.mini ? "player_00" : cfg.player;
         const cubeLayers = () => {
-          if (customCube) return [{ kind: "base", name: "__custom_cube__", depth: 10 }];
+          if (customCube) return [{ kind: "glow", name: "player_02_glow_001.png", depth: 9 }, { kind: "base", name: "__custom_cube__", depth: 10 }];
           const a = this.layerFrames(cfg.player);
           if (cfg.miniIcon && p.mini) { a[1].name = "player_00_001.png"; a[2].name = "player_00_2_001.png"; }
           return a;

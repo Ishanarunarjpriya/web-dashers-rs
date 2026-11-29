@@ -164,7 +164,13 @@ impl<'a> Sim<'a> {
             return;
         }
         let o = SyncOpts { force: true, ..Default::default() };
+        let before = self.other.as_deref().map_or(false, |p| p.gravity_flipped);
         if self.e.second_player { self.sync_globals_from_secondary(o); } else { self.sync_globals_from_primary(o); }
+        // a ball's blue boost halves the other player's speed when it flipped that player's gravity
+        if self.p.is_ball {
+            let flipped_now = self.other.as_deref().map_or(false, |p| p.gravity_flipped);
+            if flipped_now != before { if let Some(p) = self.other.as_deref_mut() { p.y_velocity *= 0.5; } }
+        }
     }
 
     /// `_copyDualInputFlags(primary, secondary)` followed by the gravity-suppression rule, as `update` does it. Returns nothing; flags change on the secondary.

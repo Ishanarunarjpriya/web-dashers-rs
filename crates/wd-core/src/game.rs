@@ -769,6 +769,7 @@ impl Game {
             let shared_before = dual_shared_signature(&self.p);
             self.update_jump(false, vertical);
             self.p.y += self.p.y_velocity * vertical;
+            self.e.player_world_x += horizontal; // (V2.1.x: the player has already moved when its collisions are checked)
             self.check_collisions(false, self.e.player_world_x - self.g.center_x);
             let grav_changed = self.e.is_dual && self.p.gravity_flipped != grav_before;
             let wave_gravity_sync = grav_changed && self.p.is_wave && self.p2.is_wave;
@@ -778,7 +779,6 @@ impl Game {
                 synced = self.sim_for(false, |s| s.sync_globals_from_primary(o));
             }
             if self.e.is_dual && self.p.is_dead && !self.p2.is_dead { self.sim_for(false, |s| s.kill_secondary()); }
-            self.e.player_world_x += horizontal;
             if sideways_step { self.swap_sideways_frame(); }
             if self.e.is_dual && !self.p2.is_dead {
                 {
@@ -799,7 +799,7 @@ impl Game {
                 if self.p2.orb_activation_consumed_for_press { self.p.orb_activation_consumed_for_press = true; }
                 self.p2.y += self.p2.y_velocity * vertical;
                 if wave_gravity_sync { self.sim_for(false, |s| s.sync_globals_from_primary(SyncOpts::default())); }
-                self.check_collisions(true, self.e.player_world_x - self.g.center_x - horizontal);
+                self.check_collisions(true, self.e.player_world_x - self.g.center_x);
                 if self.e.is_dual && !self.p2.is_dead && dual_shared_signature(&self.p2) != shared_before2 {
                     let o = SyncOpts { skip_ball_input: ball_in, skip_spider_input: spider_in, force: false };
                     self.sim_for(true, |s| s.sync_globals_from_secondary(o));
@@ -810,6 +810,7 @@ impl Game {
                 if self.e.is_dual && self.p.is_dead && !self.p2.is_dead { self.sim_for(false, |s| s.kill_secondary()); }
                 if self.e.is_dual { self.sim_for(false, |s| s.ensure_dual_fly_bounds()); }
             }
+            if self.p.is_dead { break; }
             if !self.p.is_flying && !self.p.is_wave && !self.p.is_ufo && !self.p.is_swing { self.update_rotation(false, horizontal, vertical); }
             if self.e.is_dual && !self.p2.is_dead && !self.p2.is_flying && !self.p2.is_wave && !self.p2.is_ufo && !self.p2.is_swing { self.update_rotation(true, horizontal, vertical); }
             self.push_hitbox_trail();

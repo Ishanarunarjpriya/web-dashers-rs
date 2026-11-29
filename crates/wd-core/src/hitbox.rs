@@ -126,8 +126,9 @@ impl Game {
     pub fn hitbox_shapes(&self) -> Vec<f64> {
         let mut out = Vec::new();
         if !(self.show_hitboxes || self.hitboxes_on_death) { return out; }
-        self.hitbox_for(false, &mut out);
-        if self.e.is_dual { self.hitbox_for(true, &mut out); }
+        // "Hitboxes on Death" draws a player's boxes only once that player is dead (the death branch of `update`)
+        if self.show_hitboxes || self.p.is_dead { self.hitbox_for(false, &mut out); }
+        if self.e.is_dual && (self.show_hitboxes || self.p2.is_dead) { self.hitbox_for(true, &mut out); }
         out
     }
 }
