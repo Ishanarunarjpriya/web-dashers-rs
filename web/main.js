@@ -859,8 +859,18 @@ async function main() {
       else {
         GL.target(false); pass(0);
         GL.target(true); pass(1);
-        const finish = () => { GL.composite(); GL.target(false); pass(2); GL.end(); };
-        if (shadedLayer(8)) postFinish = finish; else finish();
+        const topPass = (cls) => {
+          GL.view(buf[38] || 1, buf[39] || 0);
+          for (let k = 0; k < count; k++) {
+            const o = base0 + k * 12;
+            if (buf[o + 10] !== 1 || layerClass(buf[o + 11]) !== cls) continue;
+            const fr = frames[buf[o]] || textFrame(buf[o]); if (!fr) continue;
+            GL.frame(fr, buf[o + 1] + ox0, buf[o + 2] + oy0, buf[o + 3], buf[o + 4], buf[o + 5], buf[o + 6], buf[o + 7], buf[o + 8], buf[o + 9]);
+          }
+          GL.view(1, 0);
+        };
+        if (shadedLayer(8)) postFinish = () => { GL.target(false); topPass(0); GL.target(true); topPass(1); GL.composite(); GL.target(false); pass(2); topPass(2); GL.end(); };
+        else { GL.composite(); GL.target(false); pass(2); GL.end(); }
       }
     } else {
     // background
@@ -923,21 +933,24 @@ async function main() {
     if (pcount && !useGL) drawParticles(buf, pbase, pcount, ox, oy, false);
     pv.drawWorld(ox, oy);
     endfx.drawPortalParticles(ox, oy);
+    if (postFinish) i = count;
     for (; i < count; i++) {
       const o = base + i * 12;
       const fr = frames[buf[o]] || textFrame(buf[o]); if (!fr) continue;
       drawFrame(fr, buf[o + 1] + ox, buf[o + 2] + oy, buf[o + 3], buf[o + 4], buf[o + 5], buf[o + 6], buf[o + 7], buf[o + 8], buf[o + 9]);
     }
-    pv.drawTop(ox, oy);
-    drawEdMarks(ox, oy);
-    if (vOn) ctx.restore();
     if (postFinish) {
       const f = postFinish; postFinish = null;
+      if (vOn) ctx.restore();
       GL.target(true);
       GL.liveCanvas(canvas, -shk[0], -shk[1]);
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); ctx.restore();
       f();
+      if (vOn) { ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(va * Math.PI / 180); ctx.scale(vz, vz); ctx.translate(-W / 2, -H / 2); }
     }
+    pv.drawTop(ox, oy);
+    drawEdMarks(ox, oy);
+    if (vOn) ctx.restore();
     // ground
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
     if (groundImg) {
