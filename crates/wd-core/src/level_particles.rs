@@ -298,11 +298,44 @@ impl Game {
         self.update_pad_emitters(dt_ms);
     }
 
-    fn update_pad_emitters(&mut self, dt_ms: f64) {
+    fn build_pads(&mut self) {
         if !self.trig.gen.particles.pads_built {
             self.trig.gen.particles.pads_built = true;
             self.trig.gen.particles.pads = self.fx.emitters.iter().copied().filter(|&si| self.fx.sprites[si].flag("_padEmitter")).map(|si| PadEmitter { sprite: si, ..Default::default() }).collect();
         }
+    }
+
+    pub fn pad_burst(&mut self, col_x: f64, col_y: f64, hx: f64, hy: f64) {
+        if self.ldm { return; }
+        self.build_pads();
+        let mut best: Option<(usize, f64)> = None;
+        for (k, pe) in self.trig.gen.particles.pads.iter().enumerate() {
+            let s = &self.fx.sprites[pe.sprite];
+            let (ex, ey) = (s.x - s.num("_padOx").unwrap_or(0.0), 460.0 - (s.y - s.num("_padOy").unwrap_or(0.0)));
+            let d = (ex - col_x).abs() + (ey - col_y).abs();
+            if d < 2.0 && best.map_or(true, |b| d < b.1) { best = Some((k, d)); }
+        }
+        let Some((k, _)) = best else { return; };
+        let si = self.trig.gen.particles.pads[k].sprite;
+        let s = &self.fx.sprites[si];
+        let g = |k: &str| s.num(k).unwrap_or(0.0);
+        let (lo, hi, w, vert) = (g("_padMinA"), g("_padMaxA"), g("_padW"), s.flag("_padVert"));
+        let mut parts = Vec::with_capacity(24);
+        for _ in 0..24 { parts.push(Self::pad_part(hx, hy, lo, hi, w, vert)); }
+        self.trig.gen.particles.pads[k].parts.extend(parts);
+    }
+
+    fn pad_part(x: f64, y: f64, lo: f64, hi: f64, w: f64, vert: bool) -> PadPart {
+        let off = -w / 2.0 + prand() * w;
+        let (ox, oy) = if vert { (0.0, off) } else { (off, 0.0) };
+        let life = 250.0 + prand() * 200.0;
+        let a = (lo + prand() * (hi - lo)).to_radians();
+        let sp = 180.0 + prand() * 40.0;
+        PadPart { x: x + ox, y: y + oy, vx: a.cos() * sp, vy: a.sin() * sp, age: 0.0, life }
+    }
+
+    fn update_pad_emitters(&mut self, dt_ms: f64) {
+        self.build_pads();
         if self.ldm { return; }
         const FREQ: f64 = 24.0;
         let dt = dt_ms / 1000.0;
@@ -322,12 +355,7 @@ impl Game {
                 let (lo, hi, w, vert) = (g("_padMinA"), g("_padMaxA"), g("_padW"), s.flag("_padVert"));
                 while pe.acc >= FREQ {
                     pe.acc -= FREQ;
-                    let off = -w / 2.0 + prand() * w;
-                    let (ox, oy) = if vert { (0.0, off) } else { (off, 0.0) };
-                    let life = 250.0 + prand() * 200.0;
-                    let a = (lo + prand() * (hi - lo)).to_radians();
-                    let sp = 180.0 + prand() * 40.0;
-                    pe.parts.push(PadPart { x: s.x + ox, y: s.y + oy, vx: a.cos() * sp, vy: a.sin() * sp, age: 0.0, life });
+                    pe.parts.push(Self::pad_part(s.x, s.y, lo, hi, w, vert));
                 }
             } else { pe.acc = 0.0; }
             let col1 = g("_padCol1");

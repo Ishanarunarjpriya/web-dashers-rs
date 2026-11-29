@@ -240,7 +240,7 @@ impl<'a> Builder<'a> {
         let pad_w = def.get_num("gridW").unwrap_or(1.0) * 60.0;
         e.set_flag("_padEmitter", true);
         e.set_num("_padMinA", min_a); e.set_num("_padMaxA", max_a); e.set_num("_padGx", gx); e.set_num("_padGy", gy);
-        e.set_num("_padW", pad_w); e.set_flag("_padVert", vert); e.set_num("_padTint", tint as f64); e.set_num("_padCol1", o.color1.unwrap_or(0) as f64);
+        e.set_num("_padW", pad_w); e.set_flag("_padVert", vert); e.set_num("_padTint", tint as f64); e.set_num("_padCol1", o.color1.unwrap_or(0) as f64); e.set_num("_padOx", off_x); e.set_num("_padOy", off_y);
         let gids: Vec<f64> = if o.groups.is_empty() { Vec::new() } else { o.groups.split('.').map(crate::js::to_number).filter(|n| *n > 0.0).collect() };
         let si = self.sprites.len();
         if !gids.is_empty() {

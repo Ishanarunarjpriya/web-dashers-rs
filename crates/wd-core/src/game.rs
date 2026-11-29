@@ -482,6 +482,7 @@ impl Game {
         if self.coins.enabled { self.e.practice_mode = self.practice_mode; }
         let from = self.log.len();
         let mut orb_hits: Vec<(f64, f64)> = Vec::new();
+        let mut pad_hits: Vec<(f64, f64)> = Vec::new();
         let r = {
             let (p, other) = if second { (&mut self.p2, &mut self.p) } else { (&mut self.p, &mut self.p2) };
             let mut sim = Sim::new(p, &mut self.g, &mut self.e);
@@ -489,11 +490,18 @@ impl Game {
             if self.coins.enabled { sim.coins = Some(&mut self.coins); }
             let r = f(&mut sim);
             self.log.extend(sim.log);
+            for l in &sim.vlog { if let Some(rest) = l.strip_prefix("fx:") { let v: Vec<f64> = rest.split(',').map(|x| x.parse().unwrap_or(f64::NAN)).collect(); if v.len() >= 4 && v[2] == 5.0 { pad_hits.push((v[0], v[1])); } } }
             for l in &sim.vlog { if let Some(rest) = l.strip_prefix("orb:") { if let Some((x, y)) = rest.split_once(',') { if let (Ok(x), Ok(y)) = (x.parse::<f64>(), y.parse::<f64>()) { orb_hits.push((x, y)); } } } }
             self.vlog.extend(sim.vlog);
             r
         };
         for (x, y) in orb_hits { self.mark_orb_sprites(x, y); }
+        if !pad_hits.is_empty() {
+            let p = if second { &self.p2 } else { &self.p };
+            let hy = 460.0 - p.y + if p.gravity_flipped { -24.0 } else { 24.0 };
+            let hx = self.e.player_world_x;
+            for (x, y) in pad_hits { self.pad_burst(x, y, hx, hy); }
+        }
         self.consume_mirror_log(from);
         self.e.second_player = false;
         r
