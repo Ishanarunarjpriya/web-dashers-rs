@@ -931,6 +931,13 @@ async function main() {
     pv.drawTop(ox, oy);
     drawEdMarks(ox, oy);
     if (vOn) ctx.restore();
+    if (postFinish) {
+      const f = postFinish; postFinish = null;
+      GL.target(true);
+      GL.liveCanvas(canvas, -shk[0], -shk[1]);
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); ctx.restore();
+      f();
+    }
     // ground
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
     if (groundImg) {
@@ -966,13 +973,6 @@ async function main() {
     };
     lineAt(buf[15], false); shadowAt(buf[15], false);
     if (buf[17]) { lineAt(buf[16], true); shadowAt(buf[16], true); }
-    if (postFinish) {
-      const f = postFinish; postFinish = null;
-      GL.target(true);
-      GL.liveCanvas(canvas, -shk[0], -shk[1]);
-      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); ctx.restore();
-      f();
-    }
     drawHitboxes();
     pv.drawScreen();
     return buf;
