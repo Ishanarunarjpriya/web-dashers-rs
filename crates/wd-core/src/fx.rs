@@ -168,7 +168,7 @@ impl Game {
         fx.index_built = false;
         fx.sprites = sprites;
         fx.sections = sections;
-        fx.top_sprites = (0..fx.sprites.len()).filter(|&i| fx.sprites[i].num("_eeLayer") == Some(2.0)).collect();
+        fx.top_sprites = (0..fx.sprites.len()).filter(|&i| fx.sprites[i].num("_eeLayer") == Some(2.0) || fx.sprites[i].num("_eeSectionIndex").is_none()).collect();
         fx.sections_len = sections_len;
         fx.group_sprites = group_sprites;
         fx.ids = ids;
@@ -837,6 +837,7 @@ impl Game {
                 }
             }
             c.sort_unstable();
+            c.dedup();
             c
         };
         for si in cands {
