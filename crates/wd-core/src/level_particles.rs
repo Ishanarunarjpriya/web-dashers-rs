@@ -206,7 +206,13 @@ impl Particle {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct ParticleState { pub systems: Vec<ParticleSystem> }
+pub struct ParticleState { pub systems: Vec<ParticleSystem>, pub pads: Vec<PadEmitter>, pub pads_built: bool }
+
+#[derive(Clone, Debug, Default)]
+pub struct PadPart { x: f64, y: f64, vx: f64, vy: f64, age: f64, life: f64 }
+
+#[derive(Clone, Debug, Default)]
+pub struct PadEmitter { pub sprite: usize, acc: f64, parts: Vec<PadPart> }
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ParticleDraw {
@@ -217,6 +223,7 @@ pub struct ParticleDraw {
 impl Game {
     pub fn reset_particles(&mut self) {
         for s in &mut self.trig.gen.particles.systems { s.reset(); }
+        for p in &mut self.trig.gen.particles.pads { p.parts.clear(); p.acc = 0.0; }
         self.fx.particle_draws.clear();
     }
 
@@ -288,6 +295,51 @@ impl Game {
             }
             if let Some(slot) = self.trig.gen.particles.systems.iter_mut().find(|x| x.sprite == s.sprite) { *slot = s; }
         }
+        self.update_pad_emitters(dt_ms);
+    }
+
+    fn update_pad_emitters(&mut self, dt_ms: f64) {
+        if !self.trig.gen.particles.pads_built {
+            self.trig.gen.particles.pads_built = true;
+            self.trig.gen.particles.pads = self.fx.emitters.iter().copied().filter(|&si| self.fx.sprites[si].flag("_padEmitter")).map(|si| PadEmitter { sprite: si, ..Default::default() }).collect();
+        }
+        if self.ldm { return; }
+        const FREQ: f64 = 24.0;
+        let dt = dt_ms / 1000.0;
+        let mut pads = std::mem::take(&mut self.trig.gen.particles.pads);
+        for pe in pads.iter_mut() {
+            let s = &self.fx.sprites[pe.sprite];
+            let g = |k: &str| s.num(k).unwrap_or(0.0);
+            let (gx, gy) = (g("_padGx"), g("_padGy"));
+            for p in pe.parts.iter_mut() {
+                p.age += dt_ms;
+                p.vx += gx * dt; p.vy += gy * dt;
+                p.x += p.vx * dt; p.y += p.vy * dt;
+            }
+            pe.parts.retain(|p| p.age < p.life);
+            if s.active {
+                pe.acc += dt_ms;
+                let (lo, hi, w, vert) = (g("_padMinA"), g("_padMaxA"), g("_padW"), s.flag("_padVert"));
+                while pe.acc >= FREQ {
+                    pe.acc -= FREQ;
+                    let off = -w / 2.0 + prand() * w;
+                    let (ox, oy) = if vert { (0.0, off) } else { (off, 0.0) };
+                    let life = 250.0 + prand() * 200.0;
+                    let a = (lo + prand() * (hi - lo)).to_radians();
+                    let sp = 180.0 + prand() * 40.0;
+                    pe.parts.push(PadPart { x: s.x + ox, y: s.y + oy, vx: a.cos() * sp, vy: a.sin() * sp, age: 0.0, life });
+                }
+            } else { pe.acc = 0.0; }
+            let col1 = g("_padCol1");
+            let tint = if col1 > 0.0 { self.cm.get_hex(col1 as i64) as i64 } else { g("_padTint") as i64 };
+            let alpha = s.alpha;
+            for p in &pe.parts {
+                let t = (p.age / p.life).min(1.0);
+                let sc = 0.5 * (1.0 - t);
+                self.fx.particle_draws.push(ParticleDraw { frame: -1, x: p.x, y: p.y, rot: 0.0, sx: sc, sy: sc, alpha: 0.85 * (1.0 - t) * alpha, tint, additive: true });
+            }
+        }
+        self.trig.gen.particles.pads = pads;
     }
 }
 

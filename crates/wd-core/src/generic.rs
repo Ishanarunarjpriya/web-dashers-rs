@@ -1333,7 +1333,7 @@ pub fn gen_list_json(v: &[Gen]) -> String { format!("[{}]", v.iter().filter(|t| 
 
 pub fn build_generic_extras(l: &mut triggers::Lists, gen: &mut GenState) {
     gen.camera_guides = l.camera_guides.clone();
-    gen.particles.systems.clear();
+    gen.particles.systems.clear(); gen.particles.pads.clear(); gen.particles.pads_built = false;
     gen.adv = crate::level_advanced::AdvState::default();
     gen.area = crate::level_areas::AreaState::default();
     let mut seen: BTreeSet<i64> = BTreeSet::new();

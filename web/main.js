@@ -7,7 +7,7 @@ const params = new URLSearchParams(location.search);
 const LEVEL = params.get("level") || "1";
 const AUTO = params.get("auto");          // "N": play N frames without a keyboard (headless screenshots), jumping every ~JUMP frames
 const JUMP = Number(params.get("jump") || 0);
-const WASM = params.get("wasm") || "wd_core.wasm?v=20261129c";
+const WASM = params.get("wasm") || "wd_core.wasm?v=20261129f";
 const SHEETS = "../ref/assets/sheets/";
 const canvas = document.getElementById("c");
 const ctx = canvas.getContext("2d"); // transparent: the level layer is the WebGL canvas behind it
@@ -355,7 +355,7 @@ async function main() {
   const drawParticles = (buf, base, count, ox, oy, glMode) => {
     for (let i = 0; i < count; i++) {
       const o = base + i * 9;
-      const name = "particle_" + String(Math.max(0, buf[o] | 0)).padStart(2, "0") + "_001.png";
+      const name = buf[o] < 0 ? "square.png" : "particle_" + String(Math.max(0, buf[o] | 0)).padStart(2, "0") + "_001.png";
       const fr = particleFrame(name) || particleFrame("particle_00_001.png");
       if (!fr) continue;
       if (glMode) GL.frame(fr, buf[o + 1] + ox, buf[o + 2] + oy, buf[o + 3], buf[o + 4], buf[o + 5], buf[o + 6], buf[o + 7] | 0, buf[o + 8] ? 1 : 0, 0);

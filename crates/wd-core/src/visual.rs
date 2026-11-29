@@ -234,6 +234,13 @@ impl<'a> Builder<'a> {
         let (wx, wy) = (o.x * 2.0, o.y * 2.0);
         let mut e = Sprite::new("", "__pad_emitter__", wx + off_x, T - wy + off_y);
         e.set_flag("_isEmitter", true);
+        let vert = rot_deg == 90.0 || rot_deg == 270.0;
+        let (min_a, max_a, gx, gy) = if upside_down { (60.0, 120.0, 0.0, 500.0) } else if rot_deg == 90.0 { (-30.0, 30.0, 500.0, 0.0) } else if rot_deg == 270.0 { (150.0, 210.0, -500.0, 0.0) } else { (255.0, 285.0, 0.0, -500.0) };
+        let tint = match id { 35 => 0xffcc00, 67 => 0x00ffff, 1332 => 0xff3344, 140 => 0xff33aa, 3005 => 0xa833ff, _ => 0xffffff };
+        let pad_w = def.get_num("gridW").unwrap_or(1.0) * 60.0;
+        e.set_flag("_padEmitter", true);
+        e.set_num("_padMinA", min_a); e.set_num("_padMaxA", max_a); e.set_num("_padGx", gx); e.set_num("_padGy", gy);
+        e.set_num("_padW", pad_w); e.set_flag("_padVert", vert); e.set_num("_padTint", tint as f64); e.set_num("_padCol1", o.color1.unwrap_or(0) as f64);
         let gids: Vec<f64> = if o.groups.is_empty() { Vec::new() } else { o.groups.split('.').map(crate::js::to_number).filter(|n| *n > 0.0).collect() };
         let si = self.sprites.len();
         if !gids.is_empty() {
