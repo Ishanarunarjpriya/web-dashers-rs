@@ -81,7 +81,7 @@ const jkf = L._keyframes.map(k => [k.x, k.y, k.groups.join("."), k.anim, k.index
 
 // ---- Rust parse (atlases are needed for the particle emitter sprite) ----
 for (const f of fs.readdirSync(root + "ref/assets/sheets").filter((n) => n.endsWith(".json") && !/AnimDesc/.test(n))) {
-  const [np, nl] = putStr(f.replace(/\.json$/, ""));
+  const [np, nl] = putStr(f.replace(/\.json$/, "").replace(/^PixelSheet_01$/, "PixelSheet_01-hd"));
   const [jp, jl] = putStr(fs.readFileSync(root + "ref/assets/sheets/" + f, "utf8"));
   w.wd_atlas_add(np, nl, jp, jl);
 }

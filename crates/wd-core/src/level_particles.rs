@@ -66,7 +66,15 @@ pub struct ParticleSystem {
     pub gravity_x: f64, pub gravity_y: f64, pub opacity: f64, pub sprite_tint: i64,
 }
 
-fn rand(base: f64, var: f64) -> f64 { base + var * (m::random() * 2.0 - 1.0) }
+static PSEED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0x9e3779b97f4a7c15);
+fn prand() -> f64 {
+    use std::sync::atomic::Ordering::Relaxed;
+    let mut x = PSEED.load(Relaxed);
+    x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+    PSEED.store(x, Relaxed);
+    (x >> 11) as f64 / (1u64 << 53) as f64
+}
+fn rand(base: f64, var: f64) -> f64 { base + var * (prand() * 2.0 - 1.0) }
 fn clamp01(v: f64) -> f64 { v.max(0.0).min(1.0) }
 
 impl ParticleSystem {
@@ -132,13 +140,13 @@ impl ParticleSystem {
         ];
         let mut c0 = [cfg.g("startR"), cfg.g("startG"), cfg.g("startB"), cfg.g("startA")];
         let mut c1 = [cfg.g("endR"), cfg.g("endG"), cfg.g("endB"), cfg.g("endA")];
-        let shared0 = m::random() * 2.0 - 1.0;
-        let shared1 = m::random() * 2.0 - 1.0;
+        let shared0 = prand() * 2.0 - 1.0;
+        let shared1 = prand() * 2.0 - 1.0;
         let vars0 = [cfg.g("startRVar"), cfg.g("startGVar"), cfg.g("startBVar")];
         let vars1 = [cfg.g("endRVar"), cfg.g("endGVar"), cfg.g("endBVar")];
         for i in 0..3 {
-            let sy0 = if cfg.g("startRGBSync") != 0.0 { shared0 } else { m::random() * 2.0 - 1.0 };
-            let sy1 = if cfg.g("endRGBSync") != 0.0 { shared1 } else { m::random() * 2.0 - 1.0 };
+            let sy0 = if cfg.g("startRGBSync") != 0.0 { shared0 } else { prand() * 2.0 - 1.0 };
+            let sy1 = if cfg.g("endRGBSync") != 0.0 { shared1 } else { prand() * 2.0 - 1.0 };
             c0[i] = clamp01(c0[i] + vars0[i] * sy0);
             c1[i] = clamp01(c1[i] + vars1[i] * sy1);
         }
@@ -291,7 +299,7 @@ impl ParticleSystem {
         let (node_rot, node_sx, node_sy) = node;
         while self.spawn_acc >= freq {
             self.spawn_acc -= freq;
-            let life = (self.cfg.g("life") + self.cfg.g("lifeVar") * (m::random() * 2.0 - 1.0)).max(0.01) * 1000.0;
+            let life = (self.cfg.g("life") + self.cfg.g("lifeVar") * (prand() * 2.0 - 1.0)).max(0.01) * 1000.0;
             let mut p = Particle {
                 x: 0.0, y: 0.0, ox: 0.0, oy: 0.0, vx: 0.0, vy: 0.0, dir_x: 0.0, dir_y: 0.0, dir_rotation: 0.0,
                 radius0: 0.0, radius1: 0.0, rad_angle: 0.0, rad_speed: 0.0, accel_rad: 0.0, accel_tan: 0.0,

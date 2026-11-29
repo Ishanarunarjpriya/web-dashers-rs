@@ -21,7 +21,7 @@ export async function makeRecorder() {
     let frames = j.frames;
     if (!frames && j.textures) frames = j.textures.flatMap((t) => t.frames); // TexturePacker multi-atlas files
     if (Array.isArray(frames)) frames = Object.fromEntries(frames.map((fr) => [fr.filename, fr]));
-    atlases[f.replace(/\.json$/, "")] = frames || {};
+    atlases[f.replace(/\.json$/, "").replace(/^PixelSheet_01$/, "PixelSheet_01-hd")] = frames || {};
   }
   const frameObj = (name, d) => {
     const ss = d.spriteSourceSize || { x: 0, y: 0, w: d.frame.w, h: d.frame.h };

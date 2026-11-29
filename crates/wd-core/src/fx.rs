@@ -714,7 +714,8 @@ impl Game {
         self.update_invisible_block_opacity();
         let (sec_w, fade, slide) = (400.0, 140.0, 200.0);
         let sw = self.screen_width;
-        let (left, right, mid) = (camera_x, camera_x + sw, camera_x + sw / 2.0);
+        let vp = self.view_pad();
+        let (left, right, mid) = (camera_x - vp, camera_x + sw + vp, camera_x + sw / 2.0);
         let first = ((left - fade) / sec_w).floor().max(0.0);
         let last = ((self.fx.sections_len as f64) - 1.0).min(((right + fade) / sec_w).floor());
         let mut sec = first;
@@ -932,7 +933,7 @@ impl Game {
         };
         for si in cand {
             let s = &self.fx.sprites[si];
-            if !s.visible || s.alpha <= 0.0 || s.flag("_isEmitter") { continue; }
+            if !s.visible || s.alpha <= 0.0 || s.flag("_isEmitter") || s.flag("_hide135") || s.flag("_cropHidden") { continue; }
             let layer = s.num("_eeLayer").unwrap_or(1.0);
             let top = layer == 2.0;
             if !self.mirror_view(si).4 { continue; }
@@ -1002,6 +1003,51 @@ impl Game {
 
 // ---- per-frame sprite animation (game-scene.js `update`: texture swaps, saw spin, orb guides; level.js `updateAudioScale`) ----
 impl Game {
+    pub fn step_trigger_anims(&mut self, dt: f64) {
+        let list = self.fx.lists.trig_anim.clone();
+        for si in list {
+            let s = &self.fx.sprites[si];
+            if !s.flag("_trigAnimPlaying") || !s.active { continue; }
+            let t = s.num("_trigAnimT").unwrap_or(0.0) + dt;
+            let ft = s.num("_trigAnimFrameTime").unwrap_or(0.05);
+            let len = match s.props.get("_animFrames") { Some(Val::List(l)) => l.len(), _ => 0 };
+            let idx = (t / ft).floor();
+            let cur = s.num("_trigAnimIdx").unwrap_or(-1.0);
+            let s = &mut self.fx.sprites[si];
+            s.set_num("_trigAnimT", t);
+            if idx >= len as f64 { s.set_flag("_trigAnimPlaying", false); s.set_flag("_cropHidden", true); continue; }
+            if idx != cur {
+                s.set_num("_trigAnimIdx", idx);
+                if let Some(Some(fid)) = self.fx.anim_frames.get(&si).and_then(|v| v.get(idx as usize)) {
+                    let (a, fr) = self.fx.frames[*fid as usize].clone();
+                    let s = &mut self.fx.sprites[si];
+                    s.atlas = a; s.frame = fr;
+                    self.fx.sprite_frame[si] = *fid;
+                }
+            }
+        }
+    }
+
+    pub fn start_trigger_anims(&mut self, group: i64) {
+        let Some(list) = self.trig.group_anchors.get(&group).cloned() else { return };
+        for si in list {
+            if si >= self.fx.sprites.len() || !self.fx.lists.trig_anim.contains(&si) { continue; }
+            let s = &mut self.fx.sprites[si];
+            s.set_flag("_trigAnimPlaying", true);
+            s.set_num("_trigAnimT", 0.0);
+            s.set_num("_trigAnimIdx", -1.0);
+            s.set_flag("_cropHidden", false);
+        }
+    }
+
+    pub fn reset_trigger_anims(&mut self) {
+        for si in self.fx.lists.trig_anim.clone() {
+            let s = &mut self.fx.sprites[si];
+            s.set_flag("_trigAnimPlaying", false);
+            if s.active { s.set_flag("_cropHidden", true); }
+        }
+    }
+
     pub fn animate_sprites(&mut self, delta_ms: f64) {
         self.fx.anim_timer += delta_ms;
         if self.ldm { return; }

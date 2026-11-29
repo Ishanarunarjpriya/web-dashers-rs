@@ -17,7 +17,7 @@ const stream = (seed0) => { let s = seed0 >>> 0; return () => ((s = (s * 1664525
 const enc = new TextEncoder();
 const put = (str) => { const b = enc.encode(str); const p = w.wd_alloc(Math.max(1, b.length)); new Uint8Array(w.memory.buffer, p, b.length).set(b); return [p, b.length]; };
 for (const f of fs.readdirSync(root + "ref/assets/sheets").filter((n) => n.endsWith(".json") && !/AnimDesc/.test(n))) {
-  const [np, nl] = put(f.replace(/\.json$/, ""));
+  const [np, nl] = put(f.replace(/\.json$/, "").replace(/^PixelSheet_01$/, "PixelSheet_01-hd"));
   const [jp, jl] = put(fs.readFileSync(root + "ref/assets/sheets/" + f, "utf8"));
   w.wd_atlas_add(np, nl, jp, jl);
 }

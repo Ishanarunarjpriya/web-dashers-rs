@@ -847,7 +847,7 @@ fn attach_level_sprites_ed(level: &level::Level, g: &mut game::Game, official: u
     }
     let (sprites, groups, channels, emitters, lists) = (std::mem::take(&mut b.sprites), std::mem::take(&mut b.group_sprites), std::mem::take(&mut b.color_channel_sprites), std::mem::take(&mut b.emitters), std::mem::take(&mut b.lists));
     let mut anim_names: std::collections::BTreeMap<usize, Vec<Option<(String, String)>>> = Default::default();
-    for &si in &lists.animated {
+    for &si in lists.animated.iter().chain(lists.trig_anim.iter()) {
         if let Some(visual::Val::List(names)) = sprites[si].props.get("_animFrames") {
             anim_names.insert(si, names.iter().map(|n| atlases.find(n).map(|(a, _)| (a.to_string(), n.clone()))).collect());
         }
@@ -883,7 +883,7 @@ fn attach_level_sprites_ed(level: &level::Level, g: &mut game::Game, official: u
 #[no_mangle]
 pub extern "C" fn wd_fx_sprites() -> usize {
     out_str(with_game(|g| {
-        let rows: Vec<String> = g.fx.sprites.iter().enumerate().map(|(i, s)| format!("[{},{},{},{},{},{},{},{},{},{},{}]", json::num(s.x), json::num(s.y), json::num(s.rotation), json::num(s.scale_x), json::num(s.scale_y), json::num(s.alpha), s.visible, s.active, s.tint.map_or("null".to_string(), json::num), s.blend, g.fx.sprite_frame[i])).collect();
+        let rows: Vec<String> = g.fx.sprites.iter().enumerate().map(|(i, s)| format!("[{},{},{},{},{},{},{},{},{},{},{}]", json::num(s.x), json::num(s.y), json::num(s.rotation), json::num(s.scale_x), json::num(s.scale_y), json::num(s.alpha), s.visible && !s.flag("_hide135"), s.active, s.tint.map_or("null".to_string(), json::num), s.blend, g.fx.sprite_frame[i])).collect();
         format!("[{}]", rows.join(","))
     }))
 }

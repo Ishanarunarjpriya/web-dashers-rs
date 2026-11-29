@@ -116,7 +116,7 @@ pub struct AtlasFrame { pub width: f64, pub height: f64, pub real_w: f64, pub re
 
 /// The sprite lists the per-frame animation code walks (level.js `_animatedSprites`, `_sawSprites`, `_orbSprites`, `_audioScaleSprites`, `_audioPulseSprites`).
 #[derive(Default, Clone, Debug)]
-pub struct SpriteLists { pub animated: Vec<usize>, pub saws: Vec<usize>, pub orbs: Vec<usize>, pub audio_scale: Vec<usize>, pub audio_pulse: Vec<usize>, pub coins: Vec<usize> }
+pub struct SpriteLists { pub animated: Vec<usize>, pub trig_anim: Vec<usize>, pub saws: Vec<usize>, pub orbs: Vec<usize>, pub audio_scale: Vec<usize>, pub audio_pulse: Vec<usize>, pub coins: Vec<usize> }
 
 #[derive(Default)]
 pub struct Atlases { pub sheets: HashMap<String, HashMap<String, AtlasFrame>> }
@@ -268,6 +268,7 @@ impl<'a> Builder<'a> {
 
     /// `_applyVisualProps(scene, sprite, frameName, objectData, colorData)`; `rot` is `objectData.rot` (children pass their own).
     fn apply_visual_props(&mut self, si: usize, frame_name: &str, o: &LevelObject, rot: f64, color: Option<&Json>) {
+        if !self.is_editor && o.id.unwrap_or(0) != 2065 && o.raw.get("135").map(|s| s.as_str()).unwrap_or("0") == "1" { self.sprites[si].set_flag("_hide135", true); }
         let info = self.atlases.find(frame_name);
         let pixel_sheet_scale = if matches!(info, Some(("PixelSheet_01-hd", _))) { 0.5 } else { 1.0 };
         let (mut ox, mut oy) = match info {
@@ -434,7 +435,36 @@ impl<'a> Builder<'a> {
         self.spawn_order += 1.0;
     }
 
-    fn register_animated(&mut self, si: usize, d: &Json) {
+    fn register_trig_anim(&mut self, si: usize, o: &LevelObject) -> bool {
+        let name = self.sprites[si].frame.clone();
+        let Some(stem) = name.strip_suffix(".png") else { return false };
+        let Some(us) = stem.rfind('_') else { return false };
+        let (base, num) = (&stem[..us], &stem[us + 1..]);
+        if num.len() != 3 || !num.bytes().all(|b| b.is_ascii_digit()) { return false; }
+        let mut frames = Vec::new();
+        for i in 1..200 {
+            let f = format!("{}_{:03}.png", base, i);
+            if self.atlases.find(&f).is_none() { break; }
+            frames.push(f);
+        }
+        if frames.len() < 2 { return false; }
+        let speed = if o.raw.get("122").map(|v| v.as_str()) == Some("1") {
+            let v = crate::js::parse_float(o.raw.get("107").map(|v| v.as_str()).unwrap_or("1")).unwrap_or(f64::NAN).abs();
+            if v != 0.0 && !v.is_nan() { v } else { 1.0 }
+        } else { 1.0 };
+        self.lists.trig_anim.push(si);
+        let s = &mut self.sprites[si];
+        s.props.insert("_animFrames", Val::List(frames));
+        s.set_num("_trigAnimFrameTime", 0.05 / speed);
+        s.set_flag("_trigAnimPlaying", false);
+        s.set_num("_trigAnimT", 0.0);
+        s.set_num("_trigAnimIdx", -1.0);
+        s.set_flag("_cropHidden", true);
+        true
+    }
+
+    fn register_animated(&mut self, si: usize, d: &Json, o: &LevelObject) {
+        if !self.is_editor && o.raw.get("123").map(|v| v.as_str()) == Some("1") && self.register_trig_anim(si, o) { return; }
         let Some(frames) = d.get("animFrames").and_then(Json::arr) else { return };
         if frames.is_empty() { return; }
         let interval = match d.get_num("animInterval") { Some(v) if v != 0.0 => v, _ => 100.0 };
@@ -562,7 +592,7 @@ impl<'a> Builder<'a> {
             let orig = def.get_num("alpha").unwrap_or(1.0);
             s.set_num("_eeOrigAlpha", orig);
             if orig != 1.0 { s.set_alpha(orig); }
-            if ty == "dblock" || matches!(id, 1813 | 1829 | 1859) { s.set_flag("_eeEditorOnly", true); s.visible = self.is_editor; }
+            if ty == "dblock" || matches!(id, 1813 | 1829 | 1859 | 2069 | 3645) { s.set_flag("_eeEditorOnly", true); s.visible = self.is_editor; }
         }
         if is_saw_id {
             let decorative = ty == "deco" && frame_name.contains("sawblade");
@@ -586,7 +616,7 @@ impl<'a> Builder<'a> {
         reg.object(&mut self.sprites[si]);
         if let Some(g) = &reg.obj_gids { if !g.is_empty() { self.sprites[si].props.insert("_eeGroups", Val::Arr(g.iter().map(|v| *v as f64).collect())); } }
         { let (wx, by) = (self.sprites[si].num("_eeWorldX").unwrap_or(f64::NAN), self.sprites[si].num("_eeBaseY").unwrap_or(f64::NAN)); if reg.obj_gids.as_ref().map_or(false, |g| !g.is_empty()) { self.reg_groups(&reg, si, wx, by); } }
-        self.register_animated(si, def);
+        self.register_animated(si, def, o);
         // the pad sprite links to the emitter of the most recent collider (not necessarily its own: the original creates sprites before colliders)
         if ty == "pad" { if let Some(e) = self.prev_pad_emitter { self.sprites[si].set_num("_padEmitter", e as f64); } }
 
@@ -890,7 +920,7 @@ impl<'a> Builder<'a> {
             } else { o };
             self.apply_visual_props_child(ci_s, &cframe, o_child, crot, cd, child_can_color);
             self.sprites[ci_s].set_flag("_cantColor", cd.get_bool("Cant_Color") == Some(true));
-            self.register_animated(ci_s, cd);
+            self.register_animated(ci_s, cd, o);
             if child_can_color == Some(true) { self.sprites[ci_s].set_flag("_canColor", true); }
             let show_guide = if cd.get_bool("portalGuide") == Some(true) { !self.is_editor } else { true };
             let show_guide2 = if cd.get_bool("orbGuide") == Some(true) { !self.is_editor } else { true };

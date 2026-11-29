@@ -68,6 +68,7 @@ export function createGL(canvas) {
         if (r.blend === 1) gl.blendFunc(gl.ONE, gl.ONE);
         else if (r.blend === 2) gl.blendFunc(gl.DST_COLOR, gl.ZERO);
         else if (r.blend === 4) gl.blendFunc(gl.ONE_MINUS_DST_COLOR, gl.ONE_MINUS_SRC_COLOR);
+        else if (r.blend === 5) gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
         else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         bl = r.blend;
       }
@@ -144,11 +145,11 @@ export function createGL(canvas) {
     },
     /** one triangle with a per-corner colour (Phaser fillGradientStyle + fillTriangle) */
     tri(c0, c1, c2, blend, ox, oy) {
-      setState(white, blend === 1 || blend === 2 || blend === 4 ? blend : 0);
+      setState(white, blend === 1 ? 5 : blend === 2 || blend === 4 ? blend : 0);
       const cs = [c0, c1, c2];
       const o = n * 6 * STRIDE; n++;
       for (let q = 0; q < 6; q++) {
-        const c = cs[[0, 1, 2, 0, 2, 1][q]];
+        const c = cs[[0, 1, 2, 2, 2, 2][q]];
         let x = c[0] + (ox || 0), y = c[1] + (oy || 0);
         if (vOn) { const dx = x - vX, dy = y - vY; x = vX + dx * vA - dy * vB; y = vY + dx * vB + dy * vA; }
         const a = Math.max(0, Math.min(1, c[5]));

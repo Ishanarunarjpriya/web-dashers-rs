@@ -1,13 +1,13 @@
 // Browser front end for the Rust port: the game (simulation, triggers, sprite state) runs in wasm, this file only draws what it hands over.
 import { AudioFx } from "./audio_fx.js";
 import { createEndFx } from "./endfx.js";
-import { createGL } from "./glr.js?v=20261128b";
+import { createGL } from "./glr.js?v=20261128l";
 import { showLoading } from "./loading.js";
 const params = new URLSearchParams(location.search);
 const LEVEL = params.get("level") || "1";
 const AUTO = params.get("auto");          // "N": play N frames without a keyboard (headless screenshots), jumping every ~JUMP frames
 const JUMP = Number(params.get("jump") || 0);
-const WASM = params.get("wasm") || "wd_core.wasm";
+const WASM = params.get("wasm") || "wd_core.wasm?v=20261128e";
 const SHEETS = "../ref/assets/sheets/";
 const canvas = document.getElementById("c");
 const ctx = canvas.getContext("2d"); // transparent: the level layer is the WebGL canvas behind it
@@ -53,13 +53,14 @@ async function main() {
   const atlas = {};
   await Promise.all(sheets.map(async (name) => {
     const [json, img] = await Promise.all([loadText(SHEETS + name + ".json"), loadImage(SHEETS + name + ".png")]);
-    const [np, nl] = put(name), [jp, jl] = put(json);
+    const key = name === "PixelSheet_01" ? "PixelSheet_01-hd" : name;
+    const [np, nl] = put(key), [jp, jl] = put(json);
     w.wd_atlas_add(np, nl, jp, jl);
     const j = JSON.parse(json);
     let frames = j.frames;
     if (!frames && j.textures) frames = j.textures.flatMap((t) => t.frames);
     if (Array.isArray(frames)) frames = Object.fromEntries(frames.map((f) => [f.filename, f]));
-    atlas[name] = { frames, img };
+    atlas[key] = { frames, img };
   }));
 
   // ---- BeastAnim descriptions, mirror portals ----
@@ -342,11 +343,19 @@ async function main() {
       GL.tri([br2[0], br2[1], ...trC], [br[0], br[1], ...brC], [bl2[0], bl2[1], ...blC], blend, ox, oy);
     }
   };
+  const particleCache = new Map();
+  const particleFrame = (name) => {
+    if (particleCache.has(name)) return particleCache.get(name);
+    let fr = null;
+    for (const at of Object.values(atlas)) { const d = at && at.frames && at.frames[name]; if (d) { fr = { img: at.img, d }; break; } }
+    particleCache.set(name, fr);
+    return fr;
+  };
   const drawParticles = (buf, base, count, ox, oy, glMode) => {
     for (let i = 0; i < count; i++) {
       const o = base + i * 9;
       const name = "particle_" + String(Math.max(0, buf[o] | 0)).padStart(2, "0") + "_001.png";
-      const fr = atlas.get(name) || atlas.get("particle_00_001.png");
+      const fr = particleFrame(name) || particleFrame("particle_00_001.png");
       if (!fr) continue;
       if (glMode) GL.frame(fr, buf[o + 1] + ox, buf[o + 2] + oy, buf[o + 3], buf[o + 4], buf[o + 5], buf[o + 6], buf[o + 7] | 0, buf[o + 8] ? 1 : 0, 0);
       else drawFrame(fr, buf[o + 1] + ox, buf[o + 2] + oy, buf[o + 3], buf[o + 4], buf[o + 5], buf[o + 6], buf[o + 7] | 0, buf[o + 8] ? 1 : 0, 0);
@@ -824,7 +833,7 @@ async function main() {
       }
       endfx.drawWall(ox0, oy0, w.wd_game_scene(5), w.wd_game_scene(4), iconColor("iconMainColor", "04FF00"), !menuMode && !w.wd_ui_menu_active() && !window.WD_EDITOR_ON, GL.frame);
       const pc0 = buf[35] | 0;
-      if (pc0) drawParticles(buf, gb + gc * 31, pc0, ox0, oy0, true);
+      if (pc0) drawParticles(buf, gb + (buf[34] | 0) * 31, pc0, ox0, oy0, true);
       if (gc) drawGLGradients(buf, gb, gc, 2, ox0, oy0);
       GL.view(1, 0);
       if (gc) drawGLGradients(buf, gb, gc, 3, 0, 0);
@@ -885,9 +894,9 @@ async function main() {
     if (!useGL) endfx.drawWall(ox, oy, w.wd_game_scene(5), w.wd_game_scene(4), iconColor("iconMainColor", "04FF00"), !menuMode && !w.wd_ui_menu_active() && !window.WD_EDITOR_ON);
     const gbase = base + count * 12;
     const gcount = buf[34] | 0, pcount = buf[35] | 0;
-    if (gcount) drawGradients(buf, gbase, gcount, ox, oy);
+    if (gcount && !useGL) drawGradients(buf, gbase, gcount, ox, oy);
     const pbase = gbase + gcount * 31;
-    if (pcount) drawParticles(buf, pbase, pcount, ox, oy, false);
+    if (pcount && !useGL) drawParticles(buf, pbase, pcount, ox, oy, false);
     pv.drawWorld(ox, oy);
     endfx.drawPortalParticles(ox, oy);
     for (; i < count; i++) {

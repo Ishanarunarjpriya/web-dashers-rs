@@ -628,7 +628,9 @@ impl Game {
         self.reset_advanced();
         self.reset_particles();
         self.reset_gradients();
+        let particles = std::mem::take(&mut self.trig.gen.particles.systems);
         self.trig.gen = GenState::default();
+        self.trig.gen.particles.systems = particles;
         self.trig.gen.keyframes = keyframes;
         self.trig.gen.camera_guides = camera_guides;
         self.trig.gen.view_pad = view_pad;
@@ -1244,6 +1246,7 @@ impl Game {
         self.update_area(dt);
         self.update_particles(raw_dt * 1000.0, dt * 60.0);
         self.update_gradients();
+        self.step_trigger_anims(dt);
     }
 
     pub fn apply_group_scale_to_collider(&mut self, ci: usize, ids: &[i64], fx: &mut f64, fy: &mut f64) {
