@@ -64,7 +64,13 @@ export function createGL(canvas) {
     gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, n * 6 * STRIDE), gl.DYNAMIC_DRAW); // a fresh store each time, so the GPU may still read the old one
     let bl = -1;
     for (const r of runs) {
-      if (r.blend !== bl) { if (r.blend === 1) gl.blendFunc(gl.ONE, gl.ONE); else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); bl = r.blend; }
+      if (r.blend !== bl) {
+        if (r.blend === 1) gl.blendFunc(gl.ONE, gl.ONE);
+        else if (r.blend === 2) gl.blendFunc(gl.DST_COLOR, gl.ZERO);
+        else if (r.blend === 4) gl.blendFunc(gl.ONE_MINUS_DST_COLOR, gl.ONE_MINUS_SRC_COLOR);
+        else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        bl = r.blend;
+      }
       gl.bindTexture(gl.TEXTURE_2D, r.tex.tex);
       gl.drawArrays(gl.TRIANGLES, r.start * 6, r.count * 6);
     }
@@ -137,16 +143,22 @@ export function createGL(canvas) {
       push(P, tn ? ((tint >> 16) & 255) / 255 : 1, tn ? ((tint >> 8) & 255) / 255 : 1, tn ? (tint & 255) / 255 : 1, 1);
     },
     /** one triangle with a per-corner colour (Phaser fillGradientStyle + fillTriangle) */
-    tri(c0, c1, c2, blend) {
-      setState(white, blend === 1 || blend === 4 ? 1 : 0);
+    tri(c0, c1, c2, blend, ox, oy) {
+      setState(white, blend === 1 || blend === 2 || blend === 4 ? blend : 0);
       const cs = [c0, c1, c2];
       const o = n * 6 * STRIDE; n++;
       for (let q = 0; q < 6; q++) {
         const c = cs[[0, 1, 2, 0, 2, 1][q]];
-        data[o + q * STRIDE] = c[0]; data[o + q * STRIDE + 1] = c[1];
+        let x = c[0] + (ox || 0), y = c[1] + (oy || 0);
+        if (vOn) { const dx = x - vX, dy = y - vY; x = vX + dx * vA - dy * vB; y = vY + dx * vB + dy * vA; }
+        const a = Math.max(0, Math.min(1, c[5]));
+        const k = blend === 2 ? 1 : a;
+        data[o + q * STRIDE] = x; data[o + q * STRIDE + 1] = y;
         data[o + q * STRIDE + 2] = 0.5; data[o + q * STRIDE + 3] = 0.5;
-        data[o + q * STRIDE + 4] = c[2] / 255; data[o + q * STRIDE + 5] = c[3] / 255;
-        data[o + q * STRIDE + 6] = c[4] / 255; data[o + q * STRIDE + 7] = c[5] * c[4] / 255;
+        data[o + q * STRIDE + 4] = blend === 2 ? 1 - a + a * c[2] / 255 : c[2] / 255 * k;
+        data[o + q * STRIDE + 5] = blend === 2 ? 1 - a + a * c[3] / 255 : c[3] / 255 * k;
+        data[o + q * STRIDE + 6] = blend === 2 ? 1 - a + a * c[4] / 255 : c[4] / 255 * k;
+        data[o + q * STRIDE + 7] = blend === 2 ? 0 : a;
       }
     },
     /** a flat-coloured quad given by four corners [x0, y0, ...] */

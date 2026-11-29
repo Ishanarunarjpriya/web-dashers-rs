@@ -1,7 +1,7 @@
 // Browser front end for the Rust port: the game (simulation, triggers, sprite state) runs in wasm, this file only draws what it hands over.
 import { AudioFx } from "./audio_fx.js";
 import { createEndFx } from "./endfx.js";
-import { createGL } from "./glr.js";
+import { createGL } from "./glr.js?v=20261128b";
 import { showLoading } from "./loading.js";
 const params = new URLSearchParams(location.search);
 const LEVEL = params.get("level") || "1";
@@ -299,7 +299,7 @@ async function main() {
   };
 
   // ---- level gradients / custom particles (2.2 triggers) ----
-  const gradCorner = (b, o) => ({ p: [b[o], b[o + 1]], c: [b[o + 2], b[o + 3], b[o + 4], b[o + 5]] });
+  const gradCorner = (b, q, i, pi) => ({ p: [b[q + pi], b[q + pi + 1]], c: [b[q + i * 4], b[q + i * 4 + 1], b[q + i * 4 + 2], b[q + i * 4 + 3]] });
   const drawGradTri = (a, b, c, blend2D) => {
     ctx.save();
     ctx.globalCompositeOperation = blend2D;
@@ -314,27 +314,30 @@ async function main() {
     g.addColorStop(1, col(c.c, c.c[3]));
     ctx.fillStyle = g; ctx.fill(); ctx.restore();
   };
-  const drawGradients = (buf, base, count) => {
-    if (GL) return;
+  const drawGradients = (buf, base, count, ox, oy) => {
     for (let i = 0; i < count; i++) {
       const q = base + i * 31;
+      ctx.save();
+      if (!buf[q + 30]) ctx.translate(ox, oy);
       const blend = buf[q + 28] === 1 ? "lighter" : buf[q + 28] === 2 ? "multiply" : buf[q + 28] === 4 ? "difference" : "source-over";
-      const tl = gradCorner(buf, q), tr = gradCorner(buf, q + 4), bl = gradCorner(buf, q + 8), br = gradCorner(buf, q + 12);
+      const tl = gradCorner(buf, q, 0, 16), tr = gradCorner(buf, q, 1, 18), bl = gradCorner(buf, q, 2, 20), br = gradCorner(buf, q, 3, 24);
       drawGradTri(tl, tr, bl, blend);
       drawGradTri(tr, br, bl, blend);
+      ctx.restore();
     }
   };
-  const drawGLGradients = (buf, base, count, worldOnly) => {
+  const gradLayer = (buf, q) => buf[q + 30] ? (buf[q + 29] < 0 ? 0 : 3) : (buf[q + 29] < 7.5 ? 1 : 2);
+  const drawGLGradients = (buf, base, count, layer, ox, oy) => {
     for (let i = 0; i < count; i++) {
       const q = base + i * 31;
-      if (!!buf[q + 30] === worldOnly) continue;
-      const c = (o) => [buf[q + o], buf[q + o + 1], buf[q + o + 2], buf[q + o + 3], buf[q + o + 4]];
+      if (gradLayer(buf, q) !== layer) continue;
+      const c = (o) => [buf[q + o], buf[q + o + 1], buf[q + o + 2], buf[q + o + 3]];
       const blend = buf[q + 28];
       const tl = [buf[q + 16], buf[q + 17]], tr = [buf[q + 18], buf[q + 19]], bl = [buf[q + 20], buf[q + 21]];
       const br2 = [buf[q + 22], buf[q + 23]], br = [buf[q + 24], buf[q + 25]], bl2 = [buf[q + 26], buf[q + 27]];
       const tlC = c(0), trC = c(4), blC = c(8), brC = c(12);
-      GL.tri([tl[0], tl[1], tlC[0], tlC[1], tlC[2], tlC[3]], [tr[0], tr[1], trC[0], trC[1], trC[2], trC[3]], [bl[0], bl[1], blC[0], blC[1], blC[2], blC[3]], blend);
-      GL.tri([br2[0], br2[1], trC[0], trC[1], trC[2], trC[3]], [br[0], br[1], brC[0], brC[1], brC[2], brC[3]], [bl2[0], bl2[1], blC[0], blC[1], blC[2], blC[3]], blend);
+      GL.tri([tl[0], tl[1], ...tlC], [tr[0], tr[1], ...trC], [bl[0], bl[1], ...blC], blend, ox, oy);
+      GL.tri([br2[0], br2[1], ...trC], [br[0], br[1], ...brC], [bl2[0], bl2[1], ...blC], blend, ox, oy);
     }
   };
   const drawParticles = (buf, base, count, ox, oy, glMode) => {
@@ -807,7 +810,10 @@ async function main() {
       } else GL.quad([0, 0, W, 0, W, H, 0, H], buf[22], 1, false);
       endfx.drawBack(GL);
       const base0 = 40 + tiles, ox0 = -camX + shakeX, oy0 = camY + shakeY;
+      const gb = 40 + tiles + count * 12, gc = buf[34] | 0;
+      if (gc) drawGLGradients(buf, gb, gc, 0, 0, 0);
       GL.view(buf[38] || 1, buf[39] || 0);
+      if (gc) drawGLGradients(buf, gb, gc, 1, ox0, oy0);
       for (let k = 0; k < count; k++) {
         const o = base0 + k * 12;
         if (buf[o + 10] === 1) break;
@@ -815,14 +821,11 @@ async function main() {
         GL.frame(fr, buf[o + 1] + ox0, buf[o + 2] + oy0, buf[o + 3], buf[o + 4], buf[o + 5], buf[o + 6], buf[o + 7], buf[o + 8], buf[o + 9]);
       }
       endfx.drawWall(ox0, oy0, w.wd_game_scene(5), w.wd_game_scene(4), iconColor("iconMainColor", "04FF00"), !menuMode && !w.wd_ui_menu_active() && !window.WD_EDITOR_ON, GL.frame);
-      const gb0 = 40 + tiles + count * 12;
-      const gc0 = buf[34] | 0, pc0 = buf[35] | 0;
-      if (pc0) drawParticles(buf, gb0 + gc0 * 31, pc0, ox0, oy0, true);
-      const gb = 40 + tiles + count * 12;
-      const gc = buf[34] | 0;
-      if (gc) drawGLGradients(buf, gb, gc, true);
+      const pc0 = buf[35] | 0;
+      if (pc0) drawParticles(buf, gb + gc * 31, pc0, ox0, oy0, true);
+      if (gc) drawGLGradients(buf, gb, gc, 2, ox0, oy0);
       GL.view(1, 0);
-      if (gc) drawGLGradients(buf, gb, gc, false);
+      if (gc) drawGLGradients(buf, gb, gc, 3, 0, 0);
       GL.end();
     } else {
     // background
@@ -880,7 +883,7 @@ async function main() {
     if (!useGL) endfx.drawWall(ox, oy, w.wd_game_scene(5), w.wd_game_scene(4), iconColor("iconMainColor", "04FF00"), !menuMode && !w.wd_ui_menu_active() && !window.WD_EDITOR_ON);
     const gbase = base + tiles * 12 + count * 12;
     const gcount = buf[34] | 0, pcount = buf[35] | 0;
-    if (gcount) drawGradients(buf, gbase, gcount);
+    if (gcount) drawGradients(buf, gbase, gcount, ox, oy);
     const pbase = gbase + gcount * 31;
     if (pcount) drawParticles(buf, pbase, pcount, ox, oy, false);
     pv.drawWorld(ox, oy);
