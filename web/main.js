@@ -270,6 +270,7 @@ async function main() {
   const drawFrame = (fr, x, y, rot, sx, sy, alpha, tint, blend, flips) => {
     const d = fr.d, f = d.frame;
     const fw = f.w, fh = f.h;
+    if (!(fw > 0 && fh > 0)) return;
     const src = d.sourceSize || { w: fw, h: fh }, ss = d.spriteSourceSize || { x: 0, y: 0 };
     if (snapOn && !rot && !flips && sx > 0 && sy > 0 && !d.rotated) {
       // upright sprites: put all four edges on whole device pixels, so two sprites that share an edge share the same pixels (no hairline gaps)
@@ -317,6 +318,7 @@ async function main() {
   const drawGradients = (buf, base, count, ox, oy) => {
     for (let i = 0; i < count; i++) {
       const q = base + i * 31;
+      if (!(q + 31 <= buf.length) || ![16, 17, 20, 21, 24, 25].every((k) => Number.isFinite(buf[q + k]))) continue;
       ctx.save();
       if (!buf[q + 30]) ctx.translate(ox, oy);
       const blend = buf[q + 28] === 1 ? "lighter" : buf[q + 28] === 2 ? "multiply" : buf[q + 28] === 4 ? "difference" : "source-over";
@@ -881,7 +883,7 @@ async function main() {
       drawFrame(fr, buf[o + 1] + ox, buf[o + 2] + oy, buf[o + 3], buf[o + 4], buf[o + 5], buf[o + 6], buf[o + 7], buf[o + 8], buf[o + 9]);
     }
     if (!useGL) endfx.drawWall(ox, oy, w.wd_game_scene(5), w.wd_game_scene(4), iconColor("iconMainColor", "04FF00"), !menuMode && !w.wd_ui_menu_active() && !window.WD_EDITOR_ON);
-    const gbase = base + tiles * 12 + count * 12;
+    const gbase = base + count * 12;
     const gcount = buf[34] | 0, pcount = buf[35] | 0;
     if (gcount) drawGradients(buf, gbase, gcount, ox, oy);
     const pbase = gbase + gcount * 31;
