@@ -58,11 +58,24 @@ export default {
       const body = (await request.text()).slice(0, 2000);
       const keyBody = body.replace(/(^|&)secret=[^&]*/, "");
       const key = new Request(`https://cache.local/gd/${page}/${await sha(keyBody)}`);
-      return viaCache(ctx, key, ttlFor(page, body), () => fetch(GD + page, {
+      const direct = () => fetch(GD + page, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "" },
         body,
-      }));
+      });
+      const relayed = async () => {
+        if (!env.RELAY_URL || !env.RELAY_KEY) return direct();
+        try {
+          const r = await fetch(`${env.RELAY_URL}?page=${encodeURIComponent(page)}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded", "X-Relay-Key": env.RELAY_KEY },
+            body,
+          });
+          if (r.ok) return r;
+        } catch (e) {}
+        return direct();
+      };
+      return viaCache(ctx, key, ttlFor(page, body), relayed);
     }
 
     if (u.protocol === "https:" && SONG_HOSTS.some((h) => h.test(u.hostname)) && request.method === "GET") {

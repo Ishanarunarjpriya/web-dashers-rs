@@ -5,19 +5,31 @@
   const E = window.WD_EVENTS, SECRET = "Wmfd2893gb7";
   // The proxy of the Geometry Dash web port (its Cloudflare Worker, see "Geometry Dash Webport/server/cloudflare-worker.js"): GET or POST
   // `<worker>/?url=<target>` is fetched server side and handed back with CORS headers. It only lets boomlings.com, the GD CDN and Newgrounds through.
-  const PROXIES = [window.WD_PROXY, "https://gd-proxy.theblehlollipop.workers.dev/?url="].filter(Boolean);
+  const GD = "https://www.boomlings.com/database/";
+  const viaQuery = (base) => (url) => base + url;
+  const viaPath = (base) => (url) => url.startsWith(GD) ? base + url.slice(GD.length) : null;
+  const PROXIES = [
+    window.WD_PROXY && viaQuery(window.WD_PROXY),
+    viaQuery("https://gd-proxy.theblehlollipop.workers.dev/?url="),
+    viaPath("https://cold-grass-d871.gn-math-business.workers.dev/"),
+    viaPath("https://webd.ktrio839.workers.dev/"),
+    viaPath("https://webdashers.webdashersdevelopement.workers.dev/"),
+    viaPath("https://gd-proxy.webdashers.workers.dev/"),
+  ].filter(Boolean);
+  let activeProxy = 0;
   const viaProxies = async (url, opts) => {
-    let last;
-    for (const px of PROXIES) {
+    let last = new Error("no proxy");
+    for (let n = 0; n < PROXIES.length; n++) {
+      const k = (activeProxy + n) % PROXIES.length, target = PROXIES[k](url);
+      if (!target) continue;
       try {
-        const r = await fetch(px + url, opts);
-        if (r.ok || (r.status < 500 && r.status !== 429 && r.status !== 403)) return r;
+        const r = await fetch(target, opts);
+        if (r.ok || (r.status < 500 && r.status !== 429 && r.status !== 403)) { if (url.startsWith(GD)) activeProxy = k; return r; }
         last = new Error("HTTP " + r.status);
       } catch (e) { last = e; if (opts && opts.signal && opts.signal.aborted) throw e; }
     }
     throw last;
   };
-  const GD = "https://www.boomlings.com/database/";
   for (const [n, f] of [["GJ_button02", "GJ_button_02"], ["loadingCircle", "loadingCircle"], ["GJ_square01", "GJ_square01"], ["GJ_square02", "GJ_square02"], ["GJ_square04", "GJ_square04"], ["GJ_square05", "GJ_square05"]]) window.WD_ASSETS.push([n, `../ref/assets/sprites/${f}.png`]);
 
   const TTL = { "getGJLevels21.php": 5 * 60e3, "downloadGJLevel22.php": 24 * 3600e3, "getGJSongInfo.php": 7 * 24 * 3600e3, "getGJDailyLevel.php": 30 * 60e3 };
