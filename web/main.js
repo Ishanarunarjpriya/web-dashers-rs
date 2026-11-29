@@ -363,6 +363,18 @@ async function main() {
     }
   };
 
+  // ---- main-menu glitter (`ui-scene.js` `_menuGlitter`): small additive squares drifting around the menu centre ----
+  const menuGlitter = { parts: [], acc: 0 };
+  const stepMenuGlitter = (dt) => {
+    menuGlitter.acc += dt;
+    while (menuGlitter.acc >= 35) { menuGlitter.acc -= 35; menuGlitter.parts.push({ x: W / 2 + (Math.random() * 2 - 1) * 130, y: 320 + (Math.random() * 2 - 1) * 100, age: 0, life: 1000 + Math.random() * 1000 }); }
+    for (let i = menuGlitter.parts.length - 1; i >= 0; i--) { const q = menuGlitter.parts[i]; q.age += dt; if (q.age >= q.life) menuGlitter.parts.splice(i, 1); }
+  };
+  const drawMenuGlitter = () => {
+    const fr = particleFrame("square.png"); if (!fr) return;
+    for (const q of menuGlitter.parts) { const t = q.age / q.life, s = 0.5 * (1 - t), a = 0.6 + (0.2 - 0.6) * t; drawFrame(fr, q.x, q.y, 0, s, s, a, 20670, 1, 0); }
+  };
+
   // ---- player visuals (web/player_vis.js) ----
   const pv = PlayerVis.create({ ctx, atlas, drawFrame, tinted, loadImage, loadText, loadJson, W, H, w, onIconAtlas: (base, frames) => { for (const [n, d] of Object.entries(frames)) { const [p, l] = put("icon_" + base + "/" + n); w.wd_ui_size(p, l, d.sourceSize.w, d.sourceSize.h); } } });
   window.__pv = pv;
@@ -1162,6 +1174,7 @@ async function main() {
     lp("misc");
     endfx.drawFront();
     drawHud();
+    if (menuMode) { stepMenuGlitter(paused ? 0 : dt); drawMenuGlitter(); }
     if (!window.__hideUI || menuMode || window.WD_EDITOR_ON) drawUi(); // toggleUI hides the HUD in a level
     if (shotNext) { shotNext = false; const c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d"); try { g.drawImage(gcanvas, 0, 0, W, H); } catch (e) {} g.drawImage(canvas, 0, 0, W, H); c.toBlob((b) => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = `webdashers_${Date.now()}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }); }
     lp("ui");
