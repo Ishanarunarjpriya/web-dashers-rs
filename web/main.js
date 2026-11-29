@@ -7,7 +7,7 @@ const params = new URLSearchParams(location.search);
 const LEVEL = params.get("level") || "1";
 const AUTO = params.get("auto");          // "N": play N frames without a keyboard (headless screenshots), jumping every ~JUMP frames
 const JUMP = Number(params.get("jump") || 0);
-const WASM = params.get("wasm") || "wd_core.wasm?v=20261129g";
+const WASM = params.get("wasm") || "wd_core.wasm?v=20261129l";
 const SHEETS = "../ref/assets/sheets/";
 const canvas = document.getElementById("c");
 const ctx = canvas.getContext("2d"); // transparent: the level layer is the WebGL canvas behind it
@@ -319,13 +319,14 @@ async function main() {
   const drawGradients = (buf, base, count, ox, oy) => {
     for (let i = 0; i < count; i++) {
       const q = base + i * 31;
-      if (!(q + 31 <= buf.length) || ![16, 17, 20, 21, 24, 25].every((k) => Number.isFinite(buf[q + k]))) continue;
+      if (!(q + 31 <= buf.length) || ![16, 17, 20, 21, 22, 23, 24, 25, 26, 27].every((k) => Number.isFinite(buf[q + k]))) continue;
       ctx.save();
       if (!buf[q + 30]) ctx.translate(ox, oy);
       const blend = buf[q + 28] === 1 ? "lighter" : buf[q + 28] === 2 ? "multiply" : buf[q + 28] === 4 ? "difference" : "source-over";
-      const tl = gradCorner(buf, q, 0, 16), tr = gradCorner(buf, q, 1, 18), bl = gradCorner(buf, q, 2, 20), br = gradCorner(buf, q, 3, 24);
-      drawGradTri(tl, tr, bl, blend);
-      drawGradTri(tr, br, bl, blend);
+      const sq = buf[q + 28] === 1;
+      const corner = (i, pi) => { const k = gradCorner(buf, q, i, pi); if (sq) k.c[3] = k.c[3] * k.c[3]; return k; };
+      drawGradTri(corner(0, 16), corner(1, 18), corner(2, 20), blend);
+      drawGradTri(corner(1, 22), corner(3, 24), corner(2, 26), blend);
       ctx.restore();
     }
   };

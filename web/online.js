@@ -248,12 +248,16 @@
   const songGet = async (id) => { try { const db = await songDb(); return await new Promise((res) => { const q = db.transaction("songs").objectStore("songs").get(String(id)); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); } catch (e) { return null; } };
   const songPut = async (id, buf) => { try { const db = await songDb(); db.transaction("songs", "readwrite").objectStore("songs").put(buf, String(id)); } catch (e) {} };
 
+  const songUrl = async (custom) => {
+    if (Number(custom) >= 10000000) return `https://geometrydashfiles.b-cdn.net/music/${custom}.ogg`;
+    const info = await post("getGJSongInfo.php", `songID=${custom}&secret=${SECRET}`);
+    return decodeURIComponent((info.split("~|~10~|~")[1] || "").split("~|~")[0]);
+  };
   // a custom song by its Newgrounds id: from the IndexedDB copy, else downloaded through the proxy
   window.__songById = async (custom) => {
     let songData = await songGet(custom);
     if (!songData) {
-      const info = await post("getGJSongInfo.php", `songID=${custom}&secret=${SECRET}`);
-      const url = decodeURIComponent((info.split("~|~10~|~")[1] || "").split("~|~")[0]);
+      const url = await songUrl(custom);
       if (url) { const r = await viaProxies(url); if (r.ok) { songData = await r.arrayBuffer(); songPut(custom, songData.slice(0)); } }
     }
     return songData;
@@ -277,8 +281,7 @@
         if (custom && custom !== "0") {
           songData = await songGet(custom);
           if (!songData) {
-            const info = await post("getGJSongInfo.php", `songID=${custom}&secret=${SECRET}`);
-            const url = decodeURIComponent((info.split("~|~10~|~")[1] || "").split("~|~")[0]);
+            const url = await songUrl(custom);
             if (url) { const r = await viaProxies(url); if (r.ok) { songData = await r.arrayBuffer(); songPut(custom, songData.slice(0)); } }
           }
         } else { const e = allLevels()[official]; if (e) { const r = await fetch(`../ref/assets/music/${e[4] || String(e[1]).replaceAll(" ", "")}.mp3`); if (r.ok) songData = await r.arrayBuffer(); } }

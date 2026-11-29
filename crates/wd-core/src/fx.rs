@@ -233,7 +233,8 @@ impl Game {
         let by = if base_u > 0.0 { base_u } else { s.num("_eeObjScaleY").unwrap_or(1.0) };
         let pulse = match s.num("_eePulseMult") { Some(p) if p != 0.0 && !p.is_nan() => p, _ => 1.0 };
         s.set_num("_eeEffectMult", mult);
-        let (tx, ty) = (bx * mult * pulse, by * mult * pulse);
+        let (gx, gy) = (s.num("_eeGroupScaleX").unwrap_or(1.0), s.num("_eeGroupScaleY").unwrap_or(1.0));
+        let (tx, ty) = (bx * mult * pulse * gx, by * mult * pulse * gy);
         if s.scale_x != tx || s.scale_y != ty { s.scale_x = tx; s.scale_y = ty; }
     }
 
@@ -293,6 +294,24 @@ impl Game {
                 let (c, s) = (crate::jsmath::cos(rd.total_rad), crate::jsmath::sin(rd.total_rad));
                 fx_ = cx + dx * c - dy * s;
                 fy = cy + dx * s + dy * c;
+            }
+        }
+        if self.trig.gen.has_group_scales {
+            let (mut gsx, mut gsy) = (1.0, 1.0);
+            for g in &ids {
+                let Some(st) = self.trig.gen.group_scales.get(g).cloned() else { continue };
+                if st.center > 0 {
+                    let (cx, cy) = self.center_cached(st.center);
+                    fx_ = cx + (fx_ - cx) * st.sx;
+                    fy = cy + (fy - cy) * st.sy;
+                }
+                if !st.only_move { gsx *= st.sx; gsy *= st.sy; }
+            }
+            let s = &mut self.fx.sprites[si];
+            if s.num("_eeGroupScaleX").unwrap_or(1.0) != gsx || s.num("_eeGroupScaleY").unwrap_or(1.0) != gsy {
+                s.set_num("_eeGroupScaleX", gsx);
+                s.set_num("_eeGroupScaleY", gsy);
+                if !beast { let m = s.num("_eeEffectMult").unwrap_or(1.0); self.set_effect_scale(si, m); }
             }
         }
         self.fx.ids[si] = ids;
@@ -372,7 +391,15 @@ impl Game {
         }
     }
 
-    pub(crate) fn sprite_reset_group_scales(&mut self) {}
+    pub(crate) fn sprite_reset_group_scales(&mut self) {
+        for si in 0..self.fx.sprites.len() {
+            let s = &mut self.fx.sprites[si];
+            if s.num("_eeGroupScaleX").is_none() && s.num("_eeGroupScaleY").is_none() { continue; }
+            s.set_num("_eeGroupScaleX", 1.0);
+            s.set_num("_eeGroupScaleY", 1.0);
+            if !s.flag("_beastManaged") { let m = s.num("_eeEffectMult").unwrap_or(1.0); self.set_effect_scale(si, m); }
+        }
+    }
 
     /// the sprite half of `resetRotateTriggers`
     pub(crate) fn sprite_reset_rotate(&mut self) {
@@ -401,10 +428,31 @@ impl Game {
         self.cull_emitters(camera_x);
         if self.fx.container_len == 0 { return; }
         let last = (self.fx.container_len - 1) as f64;
-        let lo = 0f64.max(((camera_x - 200.0) / 400.0).floor());
-        let hi = last.min(((camera_x + self.screen_width + 200.0) / 400.0).floor());
+        let pad = self.view_pad();
+        let cam = camera_x - pad;
+        let view_w = self.screen_width + 2.0 * pad;
+        let lo = 0f64.max(((cam - 200.0) / 400.0).floor());
+        let hi = last.min(((cam + view_w + 200.0) / 400.0).floor());
         let (old_lo, old_hi) = (self.fx.vis_min, self.fx.vis_max);
-        let (lo, hi) = (lo as i64, hi as i64);
+        let (mut lo, mut hi) = (lo as i64, hi as i64);
+        if !self.trig.gen.link_visible.is_empty() {
+            let (min_sec, max_sec) = (lo, hi);
+            for gid in self.trig.gen.link_visible.clone() {
+                let Some(list) = self.fx.group_sprites.get(&gid) else { continue };
+                let (mut glo, mut ghi, mut vis) = (i64::MAX, i64::MIN, false);
+                for &o in list {
+                    let t = &self.fx.sprites[o];
+                    let wx = t.num("_eeWorldX").or_else(|| t.num("_origWorldX")).unwrap_or(t.x);
+                    if !wx.is_finite() { continue; }
+                    let sec = (wx / 400.0).floor() as i64;
+                    glo = glo.min(sec); ghi = ghi.max(sec);
+                    if sec >= min_sec && sec <= max_sec { vis = true; }
+                }
+                if !vis || ghi < glo { continue; }
+                lo = lo.min(glo); hi = hi.max(ghi);
+            }
+            lo = lo.max(0); hi = hi.min(last as i64);
+        }
         let mut shown: Vec<i64> = Vec::new();
         if old_lo < 0 {
             shown.extend(lo..=hi);
@@ -445,6 +493,15 @@ impl Game {
             x = cx + dx * c - dy * sn;
             y = cy + dx * sn + dy * c;
         }
+        if self.trig.gen.has_group_scales {
+            for g in &ids {
+                let Some(st) = self.trig.gen.group_scales.get(g).cloned() else { continue };
+                if !(st.center > 0) { continue; }
+                let (cx, cy) = self.center_cached(st.center);
+                x = cx + (x - cx) * st.sx;
+                y = cy + (y - cy) * st.sy;
+            }
+        }
         let sec = section_index(x) as i64;
         if sec >= lo && sec <= hi { return false; }
         let s = &mut self.fx.sprites[si];
@@ -457,13 +514,26 @@ impl Game {
 
     /// `_cullEmitters`
     fn cull_emitters(&mut self, camera_x: f64) {
-        let (min_x, max_x) = (camera_x - 400.0, camera_x + self.screen_width + 400.0);
+        let pad = self.view_pad();
+        let (min_x, max_x) = (camera_x - pad - 400.0, camera_x + self.screen_width + pad + 400.0);
         for k in 0..self.fx.emitters.len() {
             let si = self.fx.emitters[k];
             let toggled_off = !self.trig.anchors[si].toggled.is_empty();
-            let s = &mut self.fx.sprites[si];
+            let s = &self.fx.sprites[si];
             let x = s.num("_eeWorldX").unwrap_or(s.x);
-            let want = !toggled_off && x >= min_x && x <= max_x;
+            let mut want = !toggled_off && x >= min_x && x <= max_x;
+            if !want && !toggled_off {
+                let lv = &self.trig.gen.link_visible;
+                let groups: Vec<i64> = match s.props.get("_eeGroups") { Some(Val::Arr(a)) => a.iter().map(|g| *g as i64).collect(), _ => Vec::new() };
+                if groups.iter().any(|g| lv.contains(g)) {
+                    want = groups.iter().filter(|g| lv.contains(g)).any(|g| self.fx.group_sprites.get(g).map_or(false, |l| l.iter().any(|&o| {
+                        let t = &self.fx.sprites[o];
+                        let wx = t.num("_eeWorldX").or_else(|| t.num("_origWorldX")).unwrap_or(t.x);
+                        wx.is_finite() && wx >= min_x - 400.0 && wx <= max_x + 400.0
+                    })));
+                }
+            }
+            let s = &mut self.fx.sprites[si];
             if s.active != want { s.active = want; }
         }
     }
@@ -530,12 +600,12 @@ impl Game {
         (dirty, full)
     }
 
-    fn tint_sprite(&mut self, si: usize) {
+    fn tint_sprite(&mut self, si: usize, hex_cache: &mut BTreeMap<i64, f64>) {
         if !self.fx.sprites[si].active { return; }
         if self.sprite_hidden(si) { return; }
         let chans = self.fx.tint_channels[si].clone();
         for ch in chans {
-            let hex = self.cm.get_hex(ch);
+            let hex = match hex_cache.get(&ch) { Some(&h) => h, None => { let h = self.cm.get_hex(ch); hex_cache.insert(ch, h); h } };
             if let Some(t) = self.fx.sprites[si].channel_tint(ch, hex, &self.cm) { self.fx.sprites[si].tint = Some(t); }
         }
         self.apply_channel_alpha(si);
@@ -563,15 +633,16 @@ impl Game {
         self.fx.color_dirty = false;
         self.fx.color_frames_since = 0;
         self.fx.color_applied = Some((lo, hi));
+        let mut hex_cache: BTreeMap<i64, f64> = BTreeMap::new();
         if !full {
             let by = self.fx.visible_by_channel.clone().unwrap_or_default();
             let changed = self.fx.color_changed.clone();
             let mut done = std::collections::BTreeSet::new();
             for ch in changed {
                 let Some(list) = by.get(&ch) else { continue };
-                for &si in list { if done.insert(si) { self.tint_sprite(si); } }
+                for &si in list { if done.insert(si) { self.tint_sprite(si, &mut hex_cache); } }
             }
-            for si in std::mem::take(&mut self.fx.color_pending) { if !done.contains(&si) { self.tint_sprite(si); } }
+            for si in std::mem::take(&mut self.fx.color_pending) { if !done.contains(&si) { self.tint_sprite(si, &mut hex_cache); } }
             return;
         }
         self.fx.color_pending.clear();
@@ -582,7 +653,7 @@ impl Game {
                 if self.fx.tint_channels[si].is_empty() || !self.fx.sprites[si].active { continue; }
                 for &ch in &self.fx.tint_channels[si] { by.entry(ch).or_default().push(si); }
                 if let Some(c) = self.fx.sprites[si].num("_SawColor") { by.entry(c as i64).or_default().push(si); }
-                self.tint_sprite(si);
+                self.tint_sprite(si, &mut hex_cache);
             }
         }
         self.fx.visible_by_channel = Some(by);
@@ -599,7 +670,7 @@ impl Game {
             let list = match self.fx.group_sprites.get(&gid) { Some(l) => l.clone(), None => continue };
             for si in list {
                 let s = &self.fx.sprites[si];
-                if !s.active || s.flag("_cantColor") || s.flag("_isEmitter") { continue; }
+                if !s.active || s.flag("_cantColor") || s.frame == "__pad_emitter__" { continue; }
                 let ch = s.num("_eeColorChannel").filter(|c| *c != 0.0 && !c.is_nan()).map(|c| c as i64);
                 match op {
                     None => {
@@ -992,7 +1063,7 @@ impl Game {
             order.push((top as u8, self.sprite_depth(si), s.num("_eeSpawnOrder").unwrap_or(0.0), si));
         }
         order.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)).then(a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal)).then(a.3.cmp(&b.3))); // ties keep sprite order, as the stable sort over all sprites did
-        let gf = self.fx.ground_frame.clone();
+        let gf = &self.fx.ground_frame;
         let mut buf = std::mem::take(&mut self.fx.render_buf);
         buf.clear();
         buf.resize(40, 0.0);
@@ -1107,8 +1178,8 @@ impl Game {
         self.fx.anim_timer += delta_ms;
         if self.ldm { return; }
         let timer = self.fx.anim_timer;
-        let animated = self.fx.lists.animated.clone();
-        for si in animated {
+        let animated = std::mem::take(&mut self.fx.lists.animated);
+        for si in animated.iter().copied() {
             let s = &self.fx.sprites[si];
             if !s.active || !s.visible || self.sprite_hidden(si) { continue; }
             let last = match s.num("_lastAnimSwap") { Some(v) if v != 0.0 && !v.is_nan() => v, _ => 0.0 };
@@ -1129,9 +1200,10 @@ impl Game {
                 }
             }
         }
+        self.fx.lists.animated = animated;
         let saw_t = timer / 1000.0;
-        let saws = self.fx.lists.saws.clone();
-        for si in saws {
+        let saws = std::mem::take(&mut self.fx.lists.saws);
+        for si in saws.iter().copied() {
             let s = &self.fx.sprites[si];
             if !s.active || !s.visible || self.sprite_hidden(si) { continue; }
             let mut speed = s.num("_Sawrotationspeed").unwrap_or(0.0034);
@@ -1141,14 +1213,16 @@ impl Game {
             }
             self.fx.sprites[si].rotation += delta_ms * speed;
         }
+        self.fx.lists.saws = saws;
         let grav_rot = if self.p.gravity_flipped { std::f64::consts::PI } else { 0.0 };
-        let orbs = self.fx.lists.orbs.clone();
-        for si in orbs {
+        let orbs = std::mem::take(&mut self.fx.lists.orbs);
+        for si in orbs.iter().copied() {
             let s = &mut self.fx.sprites[si];
             if !s.active || !s.flag("_eeOrbGuide") || !s.flag("_OrbGuideGrav") { continue; }
             let base = match s.num("_OrbGuideRotation") { Some(v) if v.is_finite() => v, _ => 0.0 };
             s.rotation = base + grav_rot;
         }
+        self.fx.lists.orbs = orbs;
         if self.fx.meter_live { let (pk, vol) = self.fx.audio_peak; self.fx.meter.update(delta_ms / 1000.0, pk, vol); self.fx.audio_meter = self.fx.meter.value; }
         self.update_audio_scale(self.fx.audio_meter, self.camera_x, self.screen_width);
     }
@@ -1174,7 +1248,8 @@ impl Game {
         let tas = (max_scale.min(0f64.max(smooth * 0.8)) * 1000.0).round() / 1000.0;
         let (min_x, max_x) = (camera_x - 200.0, camera_x + viewport + 200.0);
         let off = |s: &Sprite| match s.num("_eeWorldX") { Some(wx) if wx.is_finite() => wx < min_x || wx > max_x, _ => false };
-        for si in self.fx.lists.audio_scale.clone() {
+        let audio_scale = std::mem::take(&mut self.fx.lists.audio_scale);
+        for si in audio_scale.iter().copied() {
             let s = &mut self.fx.sprites[si];
             if !s.active || off(s) { continue; }
             if s.num("_eeLastAudioScale") != Some(tas) {
@@ -1183,8 +1258,10 @@ impl Game {
                 s.set_num("_eeLastAudioScale", tas);
             }
         }
+        self.fx.lists.audio_scale = audio_scale;
         let pulse = ((0.82 + smooth * 0.25) * 1000.0).round() / 1000.0;
-        for si in self.fx.lists.audio_pulse.clone() {
+        let audio_pulse = std::mem::take(&mut self.fx.lists.audio_pulse);
+        for si in audio_pulse.iter().copied() {
             let s = &mut self.fx.sprites[si];
             if !s.active || off(s) { continue; }
             if s.num("_eePulseMult") == Some(pulse) { continue; }
@@ -1193,8 +1270,10 @@ impl Game {
             s.scale_x = s.num("_eeObjScaleX").unwrap_or(1.0) * effect * pulse;
             s.scale_y = s.num("_eeObjScaleY").unwrap_or(1.0) * effect * pulse;
         }
+        self.fx.lists.audio_pulse = audio_pulse;
         let pulse_mult = 2f64.min(1.0 + smooth * 0.2);
-        for si in self.fx.lists.orbs.clone() {
+        let orbs = std::mem::take(&mut self.fx.lists.orbs);
+        for si in orbs.iter().copied() {
             let s = &mut self.fx.sprites[si];
             if !s.active || off(s) { continue; }
             let base = match s.num("_eeBaseScale") { Some(v) if v > 0.0 => v, _ => 0.75 };
@@ -1212,6 +1291,7 @@ impl Game {
                 s.set_num("_eeLastOrbScale", target);
             }
         }
+        self.fx.lists.orbs = orbs;
     }
 }
 

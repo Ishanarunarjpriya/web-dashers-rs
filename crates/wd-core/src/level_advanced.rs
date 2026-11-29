@@ -150,7 +150,7 @@ pub struct Run {
 
 #[derive(Clone, Debug)]
 pub struct KeyAnim {
-    pub trig: usize, pub anim_id: i64, pub target: i64,
+    pub uid: u64, pub trig: usize, pub anim_id: i64, pub target: i64,
     pub runs: Vec<Run>, pub run: usize, pub elapsed: f64,
     pub last_x: f64, pub last_y: f64, pub last_rot: f64, pub last_sx: f64, pub last_sy: f64,
 }
@@ -162,6 +162,7 @@ pub struct AdvState {
     pub history: Vec<(f64, f64, f64)>,
     pub anims: Vec<KeyAnim>,
     pub spawns: Vec<(i64, f64)>,
+    pub next_uid: u64,
 }
 
 fn wrap_pi(mut a: f64) -> f64 {
@@ -474,7 +475,6 @@ impl Game {
                 let mut j = i + 1;
                 while j < entries.len() - 1 && entries[j].is_ref { j += 1; }
                 let pts: Vec<Entry> = entries[i..=j].to_vec();
-                let main = i;
                 let segs = pts.len() - 1;
                 let durs: Vec<f64> = if frames[pts[0].k].time_mode == 1 {
                     vec![pts[0].dur / segs as f64; segs]
@@ -490,13 +490,15 @@ impl Game {
                     (Some(Spline::new(times.clone(), pts.iter().map(|p| p.x).collect())),
                      Some(Spline::new(times.clone(), pts.iter().map(|p| p.y).collect())))
                 } else { (None, None) };
-                runs.push(Run { pts, times, total, main_anim: main, spline_x: sx, spline_y: sy });
+                runs.push(Run { pts, times, total, main_anim: 0, spline_x: sx, spline_y: sy });
                 i = j;
             }
             if runs.is_empty() { continue; }
             self.trig.gen.adv.anims.retain(|a| !(a.anim_id == anim_id && a.target == target));
+            self.trig.gen.adv.next_uid += 1;
+            let uid = self.trig.gen.adv.next_uid;
             self.trig.gen.adv.anims.push(KeyAnim {
-                trig: ti, anim_id, target, runs, run: 0, elapsed: 0.0,
+                uid, trig: ti, anim_id, target, runs, run: 0, elapsed: 0.0,
                 last_x: frames[base].x, last_y: frames[base].y, last_rot: 0.0, last_sx: 1.0, last_sy: 1.0,
             });
         }
@@ -529,9 +531,9 @@ impl Game {
     }
 
     fn step_keyframe_anims(&mut self, dt: f64, dirty: &mut BTreeSet<i64>) {
-        let count = self.trig.gen.adv.anims.len();
-        for a in (0..count).rev() {
-            let mut anim = self.trig.gen.adv.anims[a].clone();
+        let snapshot = self.trig.gen.adv.anims.clone();
+        for a in (0..snapshot.len()).rev() {
+            let mut anim = snapshot[a].clone();
             anim.elapsed += dt;
             let mut run_i = anim.run;
             let pos; let tf;
@@ -551,7 +553,8 @@ impl Game {
                 if run_i >= anim.runs.len() {
                     let end = run.pts.last().unwrap();
                     pos = (end.x, end.y); tf = (end.rot, end.sx, end.sy);
-                    self.trig.gen.adv.anims.remove(a);
+                    let uid = anim.uid;
+                    self.trig.gen.adv.anims.retain(|x| x.uid != uid);
                     break;
                 }
             }
@@ -583,7 +586,7 @@ impl Game {
                 off.0 += ddx; off.1 -= ddy;
                 dirty.insert(anim.target);
             }
-            if a < self.trig.gen.adv.anims.len() { self.trig.gen.adv.anims[a] = anim; }
+            if let Some(slot) = self.trig.gen.adv.anims.iter_mut().find(|x| x.uid == anim.uid) { *slot = anim; }
         }
     }
 
@@ -603,7 +606,7 @@ impl Game {
             for _ in 0..ticks {
                 self.trig.gen.adv.history.push((self.e.player_world_x, self.p.y, self.p2.y));
                 if self.trig.gen.adv.history.len() > 2400 { let n = self.trig.gen.adv.history.len() - 2400; self.trig.gen.adv.history.drain(..n); }
-                for fi in 0..self.trig.gen.adv.follows.len() { self.step_advanced_follow(fi, &mut dirty); }
+                for fi in 0..self.trig.gen.adv.follows.len() { if fi < self.trig.gen.adv.follows.len() { self.step_advanced_follow(fi, &mut dirty); } }
             }
         }
         if !dirty.is_empty() { let d: Vec<i64> = dirty.into_iter().collect(); self.apply_group_transforms_pub(&d); }

@@ -17,7 +17,8 @@ export async function makeRecorder() {
   // atlases as Phaser builds them from the JSON files
   const atlases = {};
   for (const f of fs.readdirSync(root + "ref/assets/sheets").filter((n) => n.endsWith(".json") && !/AnimDesc/.test(n))) {
-    const j = JSON.parse(fs.readFileSync(root + "ref/assets/sheets/" + f, "utf8"));
+    const jsOwn = root + "ref/assets/sheets-js/" + f;
+    const j = JSON.parse(fs.readFileSync(fs.existsSync(jsOwn) ? jsOwn : root + "ref/assets/sheets/" + f, "utf8"));
     let frames = j.frames;
     if (!frames && j.textures) frames = j.textures.flatMap((t) => t.frames); // TexturePacker multi-atlas files
     if (Array.isArray(frames)) frames = Object.fromEntries(frames.map((fr) => [fr.filename, fr]));

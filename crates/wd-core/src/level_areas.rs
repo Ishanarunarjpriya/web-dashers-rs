@@ -1,5 +1,6 @@
 //! Port of `level-areas.js`: continuous area effects (3006-3010, 3011-3015, 3024) and enter
 //! effects (3017-3021, 3023). All the per-object randomness is the exact `Math.sin` hash from JS.
+use crate::fx::section_index;
 use crate::game::Game;
 use crate::jsmath as m;
 use crate::level::LevelObject;
@@ -60,9 +61,13 @@ pub struct AreaState {
     stamp: u64,
     sprite_list: Vec<usize>, collider_list: Vec<usize>,
     states: Vec<Option<State>>, stamps: Vec<u64>,
+    col_states: Vec<Option<State>>, col_stamps: Vec<u64>,
+    seen: Vec<u64>, col_seen: Vec<u64>, seen_stamp: u64,
+    in_group: Vec<u64>, unsectioned: BTreeMap<i64, Vec<usize>>,
     bases: Vec<Option<Base>>, applied: Vec<bool>,
     enters: Vec<Option<Base>>, enter_applied: Vec<bool>,
     area_seed_x: Vec<f64>, area_seed_y: Vec<f64>,
+    col_seed_x: Vec<f64>, col_seed_y: Vec<f64>,
     col_base_x: Vec<f64>, col_base_y: Vec<f64>, col_base_rot: Vec<f64>, col_applied: Vec<bool>,
 }
 
@@ -208,19 +213,29 @@ impl Game {
         a.col_base_y.resize(c, 0.0);
         a.col_base_rot.resize(c, 0.0);
         a.col_applied.resize(c, false);
+        a.col_seed_x.resize(c, 0.0);
+        a.col_seed_y.resize(c, 0.0);
+        a.col_states.resize_with(c, || None);
+        a.col_stamps.resize(c, 0);
+        a.seen.resize(n, 0);
+        a.in_group.resize(n, 0);
+        a.col_seen.resize(c, 0);
     }
 
     fn area_state(&mut self, si: usize, is_col: bool) -> State {
         self.ensure_area_arrays();
         let stamp = self.trig.gen.area.stamp;
-        if self.trig.gen.area.stamps[si] != stamp {
-            let s = self.trig.gen.area.states[si].get_or_insert_with(State::default);
+        let a = &mut self.trig.gen.area;
+        let (stamps, states) = if is_col { (&mut a.col_stamps, &mut a.col_states) } else { (&mut a.stamps, &mut a.states) };
+        if stamps[si] != stamp {
+            let s = states[si].get_or_insert_with(State::default);
             *s = State::default();
-            self.trig.gen.area.stamps[si] = stamp;
-            if is_col { self.trig.gen.area.collider_list.push(si); }
-            else { self.trig.gen.area.sprite_list.push(si); }
+            stamps[si] = stamp;
+            if is_col { a.collider_list.push(si); }
+            else { a.sprite_list.push(si); }
         }
-        self.trig.gen.area.states[si].unwrap_or_default()
+        let (_, states) = if is_col { (&a.col_stamps, &a.col_states) } else { (&a.stamps, &a.states) };
+        states[si].unwrap_or_default()
     }
 
     fn restore_area_sprite(&mut self, si: usize) {
@@ -410,11 +425,26 @@ impl Game {
             let g = |k: i64| *p.get(&k).unwrap_or(&0.0);
             let reach = 2.0 * (g(218).abs() + g(219).abs() + g(237).abs() + g(238).abs() + g(239).abs() + g(240).abs()) + 240.0;
             let (min_x, max_x) = (cam_x - reach, cam_x + view_w + reach);
-            let sprites = self.fx.group_sprites.get(&e.target).cloned().unwrap_or_default();
-            let colliders = self.group_cols().get(&e.target).cloned().unwrap_or_default();
-            let mut seen = BTreeSet::new();
-            for si in sprites {
-                if !seen.insert(si) { continue; }
+            let sprites = self.fx.group_sprites.remove(&e.target).unwrap_or_default();
+            let colliders = self.trig.group_cols.remove(&e.target).unwrap_or_default();
+            self.trig.gen.area.seen_stamp += 1;
+            let seen_stamp = self.trig.gen.area.seen_stamp;
+            let lo_sec = section_index(min_x);
+            let hi_sec = section_index(max_x);
+            let in_range: usize = self.fx.sections.range(lo_sec..=hi_sec).map(|(_, l)| l.len()).sum();
+            let cand: Vec<usize> = if sprites.len() > 64 && in_range < sprites.len() {
+                for &si in &sprites { self.trig.gen.area.in_group[si] = seen_stamp; }
+                if !self.trig.gen.area.unsectioned.contains_key(&e.target) {
+                    let un: Vec<usize> = sprites.iter().copied().filter(|&si| self.fx.sprites[si].num("_eeSectionIndex").is_none()).collect();
+                    self.trig.gen.area.unsectioned.insert(e.target, un);
+                }
+                let mut c = self.trig.gen.area.unsectioned[&e.target].clone();
+                for (_, l) in self.fx.sections.range(lo_sec..=hi_sec) { c.extend(l.iter().copied().filter(|&si| self.trig.gen.area.in_group[si] == seen_stamp)); }
+                c
+            } else { sprites.clone() };
+            for &si in &cand {
+                if self.trig.gen.area.seen[si] == seen_stamp { continue; }
+                self.trig.gen.area.seen[si] = seen_stamp;
                 if !self.fx.sprites[si].active { continue; }
                 let bx = self.fx.sprites[si].num("_eeWorldX").unwrap_or(self.fx.sprites[si].x);
                 if bx < min_x || bx > max_x { continue; }
@@ -473,7 +503,9 @@ impl Game {
                 }
                 self.trig.gen.area.states[si] = Some(st);
             }
-            for ci in colliders {
+            for &ci in &colliders {
+                if self.trig.gen.area.col_seen[ci] == seen_stamp { continue; }
+                self.trig.gen.area.col_seen[ci] = seen_stamp;
                 let cbx = if self.trig.gen.area.col_applied[ci] { self.trig.gen.area.col_base_x[ci] } else { self.cols[ci].x };
                 if cbx < min_x || cbx > max_x { continue; }
                 if !self.trig.gen.area.col_applied[ci] {
@@ -481,16 +513,16 @@ impl Game {
                     self.trig.gen.area.col_base_y[ci] = self.cols[ci].y;
                 }
                 let (sx, sy) = (self.trig.gen.area.col_base_x[ci], self.trig.gen.area.col_base_y[ci]);
-                if self.trig.gen.area.area_seed_x[ci] == 0.0 {
-                    self.trig.gen.area.area_seed_x[ci] = sx;
-                    self.trig.gen.area.area_seed_y[ci] = sy;
+                if self.trig.gen.area.col_seed_x[ci] == 0.0 {
+                    self.trig.gen.area.col_seed_x[ci] = sx;
+                    self.trig.gen.area.col_seed_y[ci] = sy;
                 }
-                let (rsx, rsy) = (self.trig.gen.area.area_seed_x[ci], self.trig.gen.area.area_seed_y[ci]);
+                let (rsx, rsy) = (self.trig.gen.area.col_seed_x[ci], self.trig.gen.area.col_seed_y[ci]);
                 let v = self.area_value(rsx, rsy, p, e, center);
                 if e.ty == 3 {
                     let mut st = self.area_state(ci, true);
                     st.alpha = Some(g(286) + v * (g(275) - g(286)));
-                    self.trig.gen.area.states[ci] = Some(st);
+                    self.trig.gen.area.col_states[ci] = Some(st);
                     continue;
                 }
                 if v >= 1.0 { continue; }
@@ -525,8 +557,10 @@ impl Game {
                     },
                     _ => {}
                 }
-                self.trig.gen.area.states[ci] = Some(st);
+                self.trig.gen.area.col_states[ci] = Some(st);
             }
+            if !sprites.is_empty() { self.fx.group_sprites.insert(e.target, sprites); }
+            if !colliders.is_empty() { self.trig.group_cols.insert(e.target, colliders); }
         }
         let touched: Vec<usize> = self.trig.gen.area.touched_sprites.iter().copied().collect();
         for si in touched { if self.trig.gen.area.stamps[si] != stamp { self.restore_area_sprite(si); self.trig.gen.area.touched_sprites.remove(&si); } }
@@ -559,10 +593,10 @@ impl Game {
             }
         }
         let touched: Vec<usize> = self.trig.gen.area.touched_colliders.iter().copied().collect();
-        for ci in touched { if self.trig.gen.area.stamps[ci] != stamp { self.restore_area_collider(ci); self.trig.gen.area.touched_colliders.remove(&ci); } }
+        for ci in touched { if self.trig.gen.area.col_stamps[ci] != stamp { self.restore_area_collider(ci); self.trig.gen.area.touched_colliders.remove(&ci); } }
         let list = self.trig.gen.area.collider_list.clone();
         for ci in list {
-            let st = self.trig.gen.area.states[ci].unwrap_or_default();
+            let st = self.trig.gen.area.col_states[ci].unwrap_or_default();
             if !self.trig.gen.area.col_applied[ci] {
                 self.trig.gen.area.col_applied[ci] = true;
                 self.trig.gen.area.col_base_rot[ci] = self.cols[ci].rotation_degrees;

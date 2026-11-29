@@ -33,6 +33,9 @@ pub struct Sprite {
     pub tint: Option<f64>,
     pub blend: i32,
     pub props: Props,
+    pub hsv_cache: std::cell::Cell<(f64, f64)>,
+    pub world_x: Option<f64>,
+    pub base_y: Option<f64>,
 }
 
 /// Property bag of a sprite. A sorted map of string keys spent a third of the frame in `memcmp`; this keeps a hash with each key, so a lookup
@@ -74,11 +77,18 @@ impl Props {
 
 impl Sprite {
     pub fn new(atlas: &str, frame: &str, x: f64, y: f64) -> Sprite {
-        Sprite { atlas: atlas.into(), frame: frame.into(), x, y, rotation: 0.0, scale_x: 1.0, scale_y: 1.0, alpha: 1.0, visible: true, active: true, flip_x: false, flip_y: false, tint: None, blend: 0, props: Props::default() }
+        Sprite { atlas: atlas.into(), frame: frame.into(), x, y, rotation: 0.0, scale_x: 1.0, scale_y: 1.0, alpha: 1.0, visible: true, active: true, flip_x: false, flip_y: false, tint: None, blend: 0, props: Props::default(), hsv_cache: std::cell::Cell::new((f64::NAN, 0.0)), world_x: None, base_y: None }
     }
-    pub fn num(&self, k: &str) -> Option<f64> { match self.props.get(k) { Some(Val::Num(n)) => Some(*n), _ => None } }
+    pub fn num(&self, k: &str) -> Option<f64> {
+        if k == "_eeWorldX" { return self.world_x; }
+        if k == "_eeBaseY" { return self.base_y; }
+        match self.props.get(k) { Some(Val::Num(n)) => Some(*n), _ => None }
+    }
     pub fn flag(&self, k: &str) -> bool { matches!(self.props.get(k), Some(Val::Bool(true))) }
-    pub fn set_num(&mut self, k: &'static str, v: f64) { self.props.insert(k, Val::Num(v)); }
+    pub fn set_num(&mut self, k: &'static str, v: f64) {
+        if k == "_eeWorldX" { self.world_x = Some(v); } else if k == "_eeBaseY" { self.base_y = Some(v); }
+        self.props.insert(k, Val::Num(v));
+    }
     pub fn set_flag(&mut self, k: &'static str, v: bool) { self.props.insert(k, Val::Bool(v)); }
     /// `setAngle(deg)`: Phaser wraps the angle into [-180, 180)
     pub fn set_angle(&mut self, deg: f64) {
@@ -1178,11 +1188,15 @@ impl Sprite {
         let mut hex = hex;
         if self.flag("_eeLighter") { hex = lighter_hex(hex); }
         if let Some(Val::Arr(h)) = self.props.get("_eeHsv") {
+            let (cin, cout) = self.hsv_cache.get();
+            if cin == hex { return Some(cout); }
+            let hin = hex;
             let hsv = crate::colors::Hsv { h: h[0], s: h[1], v: h[2], s_add: h[3] != 0.0, v_add: h[4] != 0.0 };
             let hx = hex as i64;
             let shifted = crate::colors::apply_channel_hsv(crate::colors::Rgb { r: ((hx >> 16) & 255) as f64, g: ((hx >> 8) & 255) as f64, b: (hx & 255) as f64 }, Some(hsv));
             let clamp = |v: f64| 0f64.max(255f64.min(crate::physics::js_round(v))) as i64;
             hex = ((clamp(shifted.r) << 16) | (clamp(shifted.g) << 8) | clamp(shifted.b)) as f64;
+            self.hsv_cache.set((hin, hex));
         }
         Some(hex)
     }
