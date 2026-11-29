@@ -5,7 +5,18 @@
   const E = window.WD_EVENTS, SECRET = "Wmfd2893gb7";
   // The proxy of the Geometry Dash web port (its Cloudflare Worker, see "Geometry Dash Webport/server/cloudflare-worker.js"): GET or POST
   // `<worker>/?url=<target>` is fetched server side and handed back with CORS headers. It only lets boomlings.com, the GD CDN and Newgrounds through.
-  const PROXY = "https://gd-proxy.theblehlollipop.workers.dev/?url=";
+  const PROXIES = [window.WD_PROXY, "https://gd-proxy.theblehlollipop.workers.dev/?url="].filter(Boolean);
+  const viaProxies = async (url, opts) => {
+    let last;
+    for (const px of PROXIES) {
+      try {
+        const r = await fetch(px + url, opts);
+        if (r.ok || (r.status < 500 && r.status !== 429 && r.status !== 403)) return r;
+        last = new Error("HTTP " + r.status);
+      } catch (e) { last = e; if (opts && opts.signal && opts.signal.aborted) throw e; }
+    }
+    throw last;
+  };
   const GD = "https://www.boomlings.com/database/";
   for (const [n, f] of [["GJ_button02", "GJ_button_02"], ["loadingCircle", "loadingCircle"], ["GJ_square01", "GJ_square01"], ["GJ_square02", "GJ_square02"], ["GJ_square04", "GJ_square04"], ["GJ_square05", "GJ_square05"]]) window.WD_ASSETS.push([n, `../ref/assets/sprites/${f}.png`]);
 
@@ -50,7 +61,7 @@
   const rawPost = async (path, body) => {
     const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 15000);
     try {
-      const r = await fetch(PROXY + GD + path, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body, signal: ctrl.signal });
+      const r = await viaProxies(GD + path, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body, signal: ctrl.signal });
       if (!r.ok) throw new Error("HTTP " + r.status);
       return await r.text();
     } finally { clearTimeout(timer); }
@@ -231,7 +242,7 @@
     if (!songData) {
       const info = await post("getGJSongInfo.php", `songID=${custom}&secret=${SECRET}`);
       const url = decodeURIComponent((info.split("~|~10~|~")[1] || "").split("~|~")[0]);
-      if (url) { const r = await fetch(PROXY + url); if (r.ok) { songData = await r.arrayBuffer(); songPut(custom, songData.slice(0)); } }
+      if (url) { const r = await viaProxies(url); if (r.ok) { songData = await r.arrayBuffer(); songPut(custom, songData.slice(0)); } }
     }
     return songData;
   };
@@ -256,7 +267,7 @@
           if (!songData) {
             const info = await post("getGJSongInfo.php", `songID=${custom}&secret=${SECRET}`);
             const url = decodeURIComponent((info.split("~|~10~|~")[1] || "").split("~|~")[0]);
-            if (url) { const r = await fetch(PROXY + url); if (r.ok) { songData = await r.arrayBuffer(); songPut(custom, songData.slice(0)); } }
+            if (url) { const r = await viaProxies(url); if (r.ok) { songData = await r.arrayBuffer(); songPut(custom, songData.slice(0)); } }
           }
         } else { const e = allLevels()[official]; if (e) { const r = await fetch(`../ref/assets/music/${e[4] || String(e[1]).replaceAll(" ", "")}.mp3`); if (r.ok) songData = await r.arrayBuffer(); } }
       } catch (e) { console.warn("song", e); }
