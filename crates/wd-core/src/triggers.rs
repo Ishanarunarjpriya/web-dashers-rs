@@ -177,7 +177,7 @@ pub struct Lists {
     pub moves: Vec<Move>, pub rotates: Vec<Rotate>, pub spawns: Vec<Spawn>, pub stops: Vec<Stop>, pub toggles: Vec<Toggle>,
     pub follow_ys: Vec<FollowY>, pub follows: Vec<Follow>,
     pub on_deaths: Vec<OnDeath>, pub touches: Vec<TouchTrig>, pub pickups: Vec<Pickup>, pub counts: Vec<Count>, pub instant_counts: Vec<InstantCount>,
-    pub collisions: Vec<CollisionTrig>, pub blocks: Vec<Block>, pub generics: Vec<crate::generic::Gen>, pub camera_guides: BTreeMap<i64, (f64, f64)>,
+    pub collisions: Vec<CollisionTrig>, pub blocks: Vec<Block>, pub generics: std::sync::Arc<Vec<crate::generic::Gen>>, pub camera_guides: BTreeMap<i64, (f64, f64)>,
     pub colors: Vec<ColorTrig>, pub pulses: Vec<PulseTrig>, pub alphas: Vec<AlphaTrig>, pub shakes: Vec<ShakeTrig>, pub player_vis: Vec<PlayerVisTrig>, pub animations: Vec<AnimationTrig>, pub enter_effects: Vec<EnterEffectTrig>,
 }
 
@@ -201,7 +201,7 @@ pub fn build_lists(objects: &[LevelObject]) -> Lists {
             continue;
         }
         let touch = r_flag(o, "11", "0");
-        if let Some(g) = crate::generic::parse(o, b.clone()) { l.generics.push(g); }
+        if let Some(g) = crate::generic::parse(o, b.clone()) { std::sync::Arc::make_mut(&mut l.generics).push(g); }
         let ee = enter_effect_of(id);
         if ee != 0 { l.enter_effects.push(EnterEffectTrig { b: b.clone(), x, effect: ee }); }
         match o.id {
@@ -491,7 +491,7 @@ impl Game {
     /// `_applyGroupedColliderTransform`
     fn apply_collider_transform(&mut self, ci: usize) {
         let (ix, iy, irot) = { let mt = &self.trig.meta[ci]; (mt.init_x, mt.init_y, mt.init_rot) };
-        let ids = self.trig.meta[ci].groups.clone();
+        let ids = std::mem::take(&mut self.trig.meta[ci].groups);
         let (move_x, move_y) = self.group_offset_sum(&ids);
         let mut fx = ix + move_x;
         let mut fy = iy - move_y;
@@ -512,6 +512,7 @@ impl Game {
             }
         }
         if self.trig.gen.has_group_scales { self.apply_group_scale_to_collider(ci, &ids, &mut fx, &mut fy); }
+        self.trig.meta[ci].groups = ids;
         let c = &mut self.cols[ci];
         c.x = fx;
         c.y = fy;

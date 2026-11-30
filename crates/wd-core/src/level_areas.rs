@@ -71,6 +71,9 @@ pub struct AreaState {
     col_base_x: Vec<f64>, col_base_y: Vec<f64>, col_base_rot: Vec<f64>, col_applied: Vec<bool>,
 }
 
+#[inline]
+fn scaled_random(c: f64, sx: f64, sy: f64, slot: i64) -> f64 { if c == 0.0 { 0.0 } else { c * object_random(sx, sy, slot) } }
+
 fn object_random(sx: f64, sy: f64, slot: i64) -> f64 {
     let seed = ((sx * 7.0).round() as i64).wrapping_mul(73856093)
         ^ ((sy * 7.0).round() as i64).wrapping_mul(19349663)
@@ -174,15 +177,15 @@ impl Game {
         let g = |k: i64| *p.get(&k).unwrap_or(&0.0);
         let d = if e.mode == 1.0 || e.mode == 2.0 {
             let along = if e.mode == 1.0 { sx - center.0 } else { sy - center.1 };
-            let mut d = along + 2.0 * g(221) * object_random(sx, sy, 1);
+            let mut d = along + scaled_random(2.0 * g(221), sx, sy, 1);
             d *= if d >= 0.0 { g(263) } else { g(264) };
             d
         } else {
-            let cx = center.0 + 2.0 * g(221) * object_random(sx, sy, 1);
-            let cy = center.1 + 2.0 * g(253) * object_random(sx, sy, 2);
+            let cx = center.0 + scaled_random(2.0 * g(221), sx, sy, 1);
+            let cy = center.1 + scaled_random(2.0 * g(253), sx, sy, 2);
             m::hypot2(sx - cx, sy - cy)
         };
-        let length = (2.0 * (g(222) + g(223) * object_random(sx, sy, 0))).trunc();
+        let length = (2.0 * (g(222) + scaled_random(g(223), sx, sy, 0))).trunc();
         let mut v = if length != 0.0 { d / length } else { 1.0 };
         let dead = g(282);
         if dead != 0.0 { v = (v - dead) / (1.0 - dead); }

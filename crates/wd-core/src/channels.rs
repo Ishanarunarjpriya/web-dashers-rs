@@ -40,7 +40,7 @@ impl Game {
         macro_rules! any_ch { ($($f:ident),*) => { false $(|| l.$f.iter().any(|t| t.b.channel != 0))* }; }
         let used = !rotates.is_empty() || any_ch!(colors, enter_effects, moves, spawns, alphas, rotates, stops, follow_ys, follows, toggles, animations, shakes, player_vis, on_deaths, touches, pickups, counts, instant_counts, collisions, pulses, generics);
         if !used { return; }
-        for g in l.generics.iter_mut() {
+        for g in std::sync::Arc::make_mut(&mut l.generics).iter_mut() {
             if g.kind == K::RotateGameplay && !g.real_touch && !g.b.spawn_triggered { g.touch = false; }
         }
         rotates.sort_by(|&a, &b| l.generics[a].x.partial_cmp(&l.generics[b].x).unwrap_or(std::cmp::Ordering::Equal));
@@ -49,7 +49,7 @@ impl Game {
         let mut lists: BTreeMap<i64, Vec<(ChEntry, i64, i64)>> = BTreeMap::new();
         macro_rules! take {
             ($f:ident, $ex:expr, |$t:ident| $touch:expr, |$u:ident| $y:expr) => {
-                for (i, $t) in l.$f.iter_mut().enumerate() {
+                for (i, $t) in IterMutAny::iter_mut_any(&mut l.$f).enumerate() {
                     if $t.b.spawn_triggered || $touch { continue; }
                     $t.b.ch = true;
                     let $u = &*$t;
@@ -182,3 +182,7 @@ impl Game {
         self.trig.chans.idx.insert(0, idx);
     }
 }
+
+trait IterMutAny<T> { fn iter_mut_any(&mut self) -> std::slice::IterMut<'_, T>; }
+impl<T> IterMutAny<T> for Vec<T> { fn iter_mut_any(&mut self) -> std::slice::IterMut<'_, T> { self.iter_mut() } }
+impl<T: Clone> IterMutAny<T> for std::sync::Arc<Vec<T>> { fn iter_mut_any(&mut self) -> std::slice::IterMut<'_, T> { std::sync::Arc::make_mut(self).iter_mut() } }

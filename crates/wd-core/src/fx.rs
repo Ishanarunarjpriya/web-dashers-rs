@@ -513,7 +513,7 @@ impl Game {
             if cur >= lo && cur <= hi { return false; }
             (s.num("_eeInitialWorldX").or_else(|| s.num("_origWorldX")).unwrap_or(s.x), s.num("_eeInitialBaseY").or_else(|| s.num("_origBaseY")).unwrap_or(s.y), cur)
         };
-        let ids = self.fx.ids[si].clone();
+        let ids = std::mem::take(&mut self.fx.ids[si]);
         let (mut x, mut y) = (x0, y0);
         for g in &ids { if let Some(off) = self.trig.offsets.get(g) { x += or0(off.0); y += or0(off.1); } }
         for g in &ids {
@@ -534,6 +534,7 @@ impl Game {
                 y = cy + (y - cy) * st.sy;
             }
         }
+        self.fx.ids[si] = ids;
         let sec = section_index(x) as i64;
         if sec >= lo && sec <= hi { return false; }
         let s = &mut self.fx.sprites[si];

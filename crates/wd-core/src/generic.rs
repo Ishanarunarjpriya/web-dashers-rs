@@ -751,7 +751,8 @@ impl Game {
 
     pub(crate) fn fire_generic(&mut self, ti: usize, e: Eff) {
         if self.gen_dead(ti) { return; }
-        let t = self.trig.l.generics[ti].clone();
+        let gens = self.trig.l.generics.clone();
+        let t = &gens[ti];
         if t.passive { return; }
         match t.kind {
             K::Random => { let r = m::random() * 100.0 < t.chance; self.spawn_group_now(if r { e.target } else { e.center }); }
@@ -972,7 +973,7 @@ impl Game {
     fn fire_reset(&mut self, target: i64) {
         if !(target > 0) { return; }
         let mut uids: Vec<i64> = Vec::new();
-        macro_rules! collect { ($l:ident) => { for t in &self.trig.l.$l { if t.b.groups.contains(&target) { uids.push(t.b.uid); } } }; }
+        macro_rules! collect { ($l:ident) => { for t in self.trig.l.$l.iter() { if t.b.groups.contains(&target) { uids.push(t.b.uid); } } }; }
         collect!(generics); collect!(colors); collect!(moves); collect!(alphas); collect!(spawns); collect!(stops); collect!(follow_ys); collect!(follows);
         collect!(toggles); collect!(animations); collect!(shakes); collect!(player_vis); collect!(on_deaths); collect!(touches); collect!(pickups); collect!(counts);
         collect!(instant_counts); collect!(rotates); collect!(pulses); collect!(collisions);
@@ -1135,7 +1136,8 @@ impl Game {
         let mut i = 0;
         while i < self.trig.gen.scale_tweens.len() {
             let anim = self.trig.gen.scale_tweens[i].clone();
-            let t = self.trig.l.generics[anim.trig].clone();
+            let gens = self.trig.l.generics.clone();
+            let t = &gens[anim.trig];
             let elapsed = anim.elapsed + dt;
             let progress = if t.duration > 0.0 { js_min(elapsed / t.duration, 1.0) } else { 1.0 };
             let sample = easing(t.easing_type as f64, t.easing_rate, progress);
@@ -1345,5 +1347,5 @@ pub fn build_generic_extras(l: &mut triggers::Lists, gen: &mut GenState) {
     gen.sorted = false;
     gen.snapshot = None;
     gen.touch_list = Vec::new();
-    for t in &l.generics { if t.kind == K::LinkVisible && t.target > 0 { gen.link_visible.insert(t.target); } }
+    for t in l.generics.iter() { if t.kind == K::LinkVisible && t.target > 0 { gen.link_visible.insert(t.target); } }
 }
