@@ -1,13 +1,13 @@
 // Browser front end for the Rust port: the game (simulation, triggers, sprite state) runs in wasm, this file only draws what it hands over.
 import { AudioFx } from "./audio_fx.js";
 import { createEndFx } from "./endfx.js";
-import { createGL } from "./glr.js?v=20261128o";
+import { createGL } from "./glr.js?v=20261130d";
 import { showLoading } from "./loading.js";
 const params = new URLSearchParams(location.search);
 const LEVEL = params.get("level") || "1";
 const AUTO = params.get("auto");          // "N": play N frames without a keyboard (headless screenshots), jumping every ~JUMP frames
 const JUMP = Number(params.get("jump") || 0);
-const WASM = params.get("wasm") || "wd_core.wasm?v=20261130c";
+const WASM = params.get("wasm") || "wd_core.wasm?v=20261130d";
 const SHEETS = "../ref/assets/sheets/";
 const canvas = document.getElementById("c");
 const ctx = canvas.getContext("2d"); // transparent: the level layer is the WebGL canvas behind it
@@ -278,8 +278,8 @@ async function main() {
       const ox = -src.w / 2 + ss.x, oy = -src.h / 2 + ss.y;
       const L = snapPx(x + ox * sx), R = snapPx(x + (ox + fw) * sx), T = snapPx(y + oy * sy), B = snapPx(y + (oy + fh) * sy);
       if (R > L && B > T) {
-        ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-        ctx.globalCompositeOperation = blend === 1 ? "lighter" : "source-over";
+        ctx.globalAlpha = Math.max(0, Math.min(1, blend === 28 ? alpha * alpha : alpha));
+        ctx.globalCompositeOperation = blend === 1 || blend === 28 ? "lighter" : "source-over";
         if (tint >= 0 && tint !== 0xffffff) ctx.drawImage(tinted(fr, tint), 0, 0, fw, fh, L, T, R - L, B - T);
         else ctx.drawImage(fr.img, f.x, f.y, fw, fh, L, T, R - L, B - T);
         ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
@@ -290,8 +290,8 @@ async function main() {
     ctx.translate(x, y);
     if (rot) ctx.rotate(rot);
     ctx.scale((flips & 1 ? -1 : 1) * sx, (flips & 2 ? -1 : 1) * sy);
-    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-    ctx.globalCompositeOperation = blend === 1 ? "lighter" : "source-over";
+    ctx.globalAlpha = Math.max(0, Math.min(1, blend === 28 ? alpha * alpha : alpha));
+    ctx.globalCompositeOperation = blend === 1 || blend === 28 ? "lighter" : "source-over";
     const ox = -src.w / 2 + ss.x, oy = -src.h / 2 + ss.y;
     const ins = (fw < fr.img.width || fh < fr.img.height) ? 0.5 : 0; // Phaser frames here sample half a texel inside (core/main.js `insetFrameUVs`)
     if (tint >= 0 && tint !== 0xffffff) { const c = tinted(fr, tint); ctx.drawImage(c, ins, ins, fw - 2 * ins, fh - 2 * ins, ox, oy, fw, fh); }

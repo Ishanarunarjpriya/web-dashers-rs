@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 
 const PI: f64 = std::f64::consts::PI;
 const ADD: i32 = 1; // Phaser.BlendModes.ADD
+pub const SADD: i32 = 28;
 const T: f64 = 460.0;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -351,7 +352,7 @@ impl<'a> Builder<'a> {
     fn add_visual_sprite(&mut self, si: usize, def: Option<&Json>, portal_front: bool) {
         let s = &mut self.sprites[si];
         if let Some(d) = def {
-            if d.get_str("blend") == Some("additive") { s.blend = ADD; s.set_num("_eeLayer", 0.0); return; }
+            if d.get_str("blend") == Some("additive") { s.blend = SADD; s.set_num("_eeLayer", 0.0); return; }
         }
         if portal_front { s.set_num("_eeLayer", 2.0); }
         else if def.map_or(false, |d| d.get_num("z").map_or(false, |z| z < 0.0)) { s.set_num("_eeLayer", 0.0); }
@@ -811,7 +812,7 @@ impl Reg {
             if let Some(h) = spr_hsv { s.props.insert("_eeHsv", Val::Arr(vec![h.h, h.s, h.v, h.s_add as u8 as f64, h.v_add as u8 as f64])); }
             if s.num("_eeBaseBlend").is_none() { let b = s.blend as f64; s.set_num("_eeBaseBlend", b); }
             if s.num("_eeLayerBase").is_none() { s.set_num("_eeLayerBase", self.depth_base); }
-            if blending.get(&(ch as i64)).copied().unwrap_or(false) || (ch >= 1005.0 && ch <= 1007.0) { s.blend = ADD; s.set_flag("_eeChannelAdditive", true); }
+            if blending.get(&(ch as i64)).copied().unwrap_or(false) || (ch >= 1005.0 && ch <= 1007.0) { s.blend = SADD; s.set_flag("_eeChannelAdditive", true); }
             if force_parent && s.num("_SawColor").is_none() { s.set_num("_SawColor", ch); }
             return Some(ch);
         }
@@ -960,11 +961,11 @@ impl<'a> Builder<'a> {
                 let s = &mut self.sprites[ci_s];
                 s.set_num("_eeLayer", 1.0);
                 s.set_flag("_eeBehindParent", true);
-                if child_blend == Some("additive") { s.blend = ADD; }
+                if child_blend == Some("additive") { s.blend = SADD; }
             } else {
                 // `_addVisualSprite(childSprite, childVisualSource)`: the source is the child's flags + the fallback blend
                 let s = &mut self.sprites[ci_s];
-                if child_blend == Some("additive") { s.blend = ADD; s.set_num("_eeLayer", 0.0); }
+                if child_blend == Some("additive") { s.blend = SADD; s.set_num("_eeLayer", 0.0); }
                 else if cd.get_bool("portalGuide") == Some(true) { s.set_num("_eeLayer", 2.0); }
                 else if child_z < 0.0 { s.set_num("_eeLayer", 0.0); }
                 else { s.set_num("_eeLayer", 1.0); }

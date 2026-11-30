@@ -303,7 +303,7 @@ export function createGL(canvas) {
       } else {
         corner(ox, oy, f.x + ins, f.y + ins); corner(ox + fw, oy, f.x + fw - ins, f.y + ins); corner(ox + fw, oy + fh, f.x + fw - ins, f.y + fh - ins); corner(ox, oy + fh, f.x + ins, f.y + fh - ins);
       }
-      setState(t, blend === 1 ? 1 : 0);
+      setState(t, blend === 1 ? 1 : blend === 28 ? 5 : 0);
       const tn = tint >= 0 && tint !== 0xffffff;
       push(P, tn ? ((tint >> 16) & 255) / 255 : 1, tn ? ((tint >> 8) & 255) / 255 : 1, tn ? (tint & 255) / 255 : 1, Math.max(0, Math.min(1, alpha)));
     },

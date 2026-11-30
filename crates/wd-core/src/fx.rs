@@ -729,7 +729,7 @@ impl Game {
         for si in list {
             let s = &mut self.fx.sprites[si];
             s.set_flag("_eeChannelAdditive", on);
-            s.blend = if on { 1 } else { s.num("_eeBaseBlend").unwrap_or(0.0) as i32 };
+            s.blend = if on { crate::visual::SADD } else { s.num("_eeBaseBlend").unwrap_or(0.0) as i32 };
         }
     }
 

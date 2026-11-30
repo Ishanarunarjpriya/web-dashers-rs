@@ -8,7 +8,7 @@ const root = new URL("..", import.meta.url).pathname;
 export async function makeRecorder() {
   const H = await load();
   const { ctx } = H;
-  vm.runInContext('var S = 1; var E = 0; var fs = 1000; var gs = 1001; var screenHeight = 640;', ctx);
+  vm.runInContext('var S = 28; var E = 0; var fs = 1000; var gs = 1001; var screenHeight = 640;', ctx);
   vm.runInContext(fs.readFileSync(root + "ref/assets/scripts/core/triggers.js", "utf8") + "\nthis.Easing = Easing; this.ColorManager = ColorManager;", ctx);
   const cfg = fs.readFileSync(root + "ref/assets/scripts/utils/config.js", "utf8");
   const a0 = cfg.indexOf("const atlasList = ["), a1 = cfg.indexOf('const CUSTOM_CUBE_KEY');
