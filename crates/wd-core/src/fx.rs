@@ -15,6 +15,9 @@ pub struct InvisibleEntry { pub x: f64, pub sprites: Vec<usize>, pub alpha: f64,
 
 #[derive(Default, Debug)]
 pub struct Fx {
+    pub seen_stamp: Vec<u32>,
+    pub seen_gen: u32,
+    pub cs_cache: Vec<(u64, f64, f64)>,
     pub sprites: Vec<Sprite>,
     /// per sprite, for `sprite_hidden` without property lookups: -2 top layer (never hidden), -1 no section, else the section index
     pub hide_key: Vec<i64>,
@@ -300,7 +303,7 @@ impl Game {
             if rd.center > 0 {
                 let (cx, cy) = self.center_cached(rd.center);
                 let (dx, dy) = (fx_ - cx, fy - cy);
-                let (c, s) = (crate::jsmath::cos(rd.total_rad), crate::jsmath::sin(rd.total_rad));
+                let (c, s) = self.cos_sin(rd.total_rad);
                 fx_ = cx + dx * c - dy * s;
                 fy = cy + dx * s + dy * c;
             }
@@ -324,12 +327,12 @@ impl Game {
             }
         }
         self.fx.ids[si] = ids;
+        let vis_cs = if !beast && has_rot && (vis_x0 != 0.0 || vis_y0 != 0.0) { self.cos_sin(frot - init_rot.unwrap_or(0.0)) } else { (1.0, 0.0) };
         let s = &mut self.fx.sprites[si];
         if !beast {
             let (mut vx, mut vy) = (vis_x0, vis_y0);
             if has_rot && (vx != 0.0 || vy != 0.0) {
-                let d_rot = frot - init_rot.unwrap_or(0.0);
-                let (c, sn) = (crate::jsmath::cos(d_rot), crate::jsmath::sin(d_rot));
+                let (c, sn) = vis_cs;
                 let rvx = vx * c - vy * sn;
                 vy = vx * sn + vy * c;
                 vx = rvx;
@@ -368,12 +371,32 @@ impl Game {
     }
 
     /// the sprite loop of `_applyGroupTransforms`
+    fn next_seen_stamp(&mut self) -> u32 {
+        let n = self.fx.sprites.len();
+        if self.fx.seen_stamp.len() != n { self.fx.seen_stamp = vec![0; n]; self.fx.seen_gen = 0; }
+        self.fx.seen_gen = self.fx.seen_gen.wrapping_add(1);
+        if self.fx.seen_gen == 0 { self.fx.seen_stamp.iter_mut().for_each(|v| *v = 0); self.fx.seen_gen = 1; }
+        self.fx.seen_gen
+    }
+
+    #[inline]
+    pub(crate) fn cos_sin(&mut self, rad: f64) -> (f64, f64) {
+        if self.fx.cs_cache.is_empty() { self.fx.cs_cache = vec![(u64::MAX, 0.0, 0.0); 256]; }
+        let bits = rad.to_bits();
+        let slot = ((bits ^ (bits >> 29) ^ (bits >> 47)) & 255) as usize;
+        let e = self.fx.cs_cache[slot];
+        if e.0 == bits { return (e.1, e.2); }
+        let v = (crate::jsmath::cos(rad), crate::jsmath::sin(rad));
+        self.fx.cs_cache[slot] = (bits, v.0, v.1);
+        v
+    }
+
     pub(crate) fn apply_sprite_group_transforms(&mut self, groups: &[i64]) {
         if self.fx.sprites.is_empty() { return; }
-        let mut seen = std::collections::BTreeSet::new();
+        let stamp = self.next_seen_stamp();
         let mut order: Vec<usize> = Vec::new();
         for g in groups {
-            if let Some(list) = self.trig.group_anchors.get(g) { for &si in list { if seen.insert(si) { order.push(si); } } }
+            if let Some(list) = self.trig.group_anchors.get(g) { for &si in list { if self.fx.seen_stamp[si] != stamp { self.fx.seen_stamp[si] = stamp; order.push(si); } } }
         }
         let lazy = !self.ldm && self.fx.vis_min >= 0;
         for si in order {
@@ -498,7 +521,7 @@ impl Game {
             if rd.total_rad == 0.0 || !(rd.center > 0) { continue; }
             let (cx, cy) = self.center_cached(rd.center);
             let (dx, dy) = (x - cx, y - cy);
-            let (c, sn) = (crate::jsmath::cos(rd.total_rad), crate::jsmath::sin(rd.total_rad));
+            let (c, sn) = self.cos_sin(rd.total_rad);
             x = cx + dx * c - dy * sn;
             y = cy + dx * sn + dy * c;
         }

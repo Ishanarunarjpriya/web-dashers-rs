@@ -370,6 +370,8 @@ pub struct Triggers {
     /// `level._timeWarp` and the progress of the time warp triggers
     pub time_warp: f64, pub persistent_items: BTreeSet<i64>,
     pub center_cache: Option<BTreeMap<i64, (f64, f64)>>,
+    pub col_stamp: Vec<u32>,
+    pub col_gen: u32,
     pub phase_limit: u32,
     pub l: Lists,
     pub gen: crate::generic::GenState,
@@ -519,10 +521,14 @@ impl Game {
 
     /// `_applyGroupTransforms(groupIds)`: colliders of the groups, in group order, each once.
     fn apply_group_transforms(&mut self, groups: &[i64]) {
-        let mut seen: BTreeSet<usize> = BTreeSet::new();
+        let n = self.cols.len();
+        if self.trig.col_stamp.len() != n { self.trig.col_stamp = vec![0; n]; self.trig.col_gen = 0; }
+        self.trig.col_gen = self.trig.col_gen.wrapping_add(1);
+        if self.trig.col_gen == 0 { self.trig.col_stamp.iter_mut().for_each(|v| *v = 0); self.trig.col_gen = 1; }
+        let stamp = self.trig.col_gen;
         let mut order: Vec<usize> = Vec::new();
         for g in groups {
-            if let Some(list) = self.trig.group_cols.get(g) { for &ci in list { if seen.insert(ci) { order.push(ci); } } }
+            if let Some(list) = self.trig.group_cols.get(g) { for &ci in list { if self.trig.col_stamp[ci] != stamp { self.trig.col_stamp[ci] = stamp; order.push(ci); } } }
         }
         self.trig.center_cache = Some(BTreeMap::new());
         self.apply_sprite_group_transforms(groups);

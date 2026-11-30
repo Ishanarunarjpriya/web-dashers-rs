@@ -37,6 +37,35 @@ pub struct Sprite {
     pub hsv_cache: std::cell::Cell<(f64, f64)>,
     pub world_x: Option<f64>,
     pub base_y: Option<f64>,
+    hn: [Option<f64>; HOT_NUMS.len()],
+    hf_set: u8,
+    hf_val: u8,
+}
+
+const HOT_NUMS: [&str; 15] = ["_eeOrigAlpha", "_eeApproachAlpha", "_padEmitter", "_eeInitialWorldX", "_origWorldX", "_eeInitialBaseY", "_origBaseY", "_eeInitialRotationRad", "_eeVisOffX", "_eeVisOffY", "_coinWorldX", "_eeSectionIndex", "_eeGroupScaleX", "_eeGroupScaleY", "_eeEffectMult"];
+const HOT_FLAGS: [&str; 4] = ["_eeActive", "_eeIsGlowSprite", "_beastManaged", "_eeXformDirty"];
+
+#[inline(always)]
+const fn str_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() { return false; }
+    let mut i = 0;
+    while i < a.len() { if a[i] != b[i] { return false; } i += 1; }
+    true
+}
+
+const fn hashes<const N: usize>(list: [&str; N]) -> [u64; N] {
+    let mut out = [0u64; N];
+    let mut i = 0;
+    while i < N { out[i] = key_hash(list[i]); i += 1; }
+    out
+}
+const HOT_NUM_H: [u64; HOT_NUMS.len()] = hashes(HOT_NUMS);
+const HOT_FLAG_H: [u64; HOT_FLAGS.len()] = hashes(HOT_FLAGS);
+
+#[inline(always)]
+fn hot_slot(list: &[&str], hs: &[u64], h: u64, k: &str) -> usize {
+    match hs.iter().position(|&x| x == h) { Some(i) if str_eq(list[i], k) => i, _ => usize::MAX }
 }
 
 /// Property bag of a sprite. A sorted map of string keys spent a third of the frame in `memcmp`; this keeps a hash with each key, so a lookup
@@ -44,10 +73,12 @@ pub struct Sprite {
 #[derive(Clone, Debug, Default)]
 pub struct Props(Vec<(u64, &'static str, Val)>);
 
-#[inline]
-fn key_hash(k: &str) -> u64 {
+#[inline(always)]
+const fn key_hash(k: &str) -> u64 {
+    let b = k.as_bytes();
     let mut h = 0xcbf29ce484222325u64;
-    for b in k.bytes() { h = (h ^ b as u64).wrapping_mul(0x100000001b3); }
+    let mut i = 0;
+    while i < b.len() { h = (h ^ b[i] as u64).wrapping_mul(0x100000001b3); i += 1; }
     h
 }
 
@@ -55,13 +86,13 @@ impl Props {
     /// a sprite carries a few dozen properties: room for them up front saves the repeated regrowth while a level loads
     pub fn with_capacity(n: usize) -> Props { Props(Vec::with_capacity(n)) }
     #[inline]
-    pub fn get(&self, k: &str) -> Option<&Val> {
-        let h = key_hash(k);
-        self.0.iter().find(|e| e.0 == h && e.1 == k).map(|e| &e.2)
-    }
+    pub fn get(&self, k: &str) -> Option<&Val> { self.get_h(key_hash(k), k) }
+    #[inline]
+    fn get_h(&self, h: u64, k: &str) -> Option<&Val> { self.0.iter().find(|e| e.0 == h && e.1 == k).map(|e| &e.2) }
     pub fn contains_key(&self, k: &str) -> bool { self.get(k).is_some() }
-    pub fn insert(&mut self, k: &'static str, v: Val) {
-        let h = key_hash(k);
+    pub fn insert(&mut self, k: &'static str, v: Val) { self.insert_h(key_hash(k), k, v) }
+    #[inline]
+    fn insert_h(&mut self, h: u64, k: &'static str, v: Val) {
         match self.0.iter_mut().find(|e| e.0 == h && e.1 == k) { Some(e) => e.2 = v, None => self.0.push((h, k, v)) }
     }
     pub fn remove(&mut self, k: &str) {
@@ -78,19 +109,51 @@ impl Props {
 
 impl Sprite {
     pub fn new(atlas: &str, frame: &str, x: f64, y: f64) -> Sprite {
-        Sprite { atlas: atlas.into(), frame: frame.into(), x, y, rotation: 0.0, scale_x: 1.0, scale_y: 1.0, alpha: 1.0, visible: true, active: true, flip_x: false, flip_y: false, tint: None, blend: 0, props: Props::default(), hsv_cache: std::cell::Cell::new((f64::NAN, 0.0)), world_x: None, base_y: None }
+        Sprite { atlas: atlas.into(), frame: frame.into(), x, y, rotation: 0.0, scale_x: 1.0, scale_y: 1.0, alpha: 1.0, visible: true, active: true, flip_x: false, flip_y: false, tint: None, blend: 0, props: Props::default(), hsv_cache: std::cell::Cell::new((f64::NAN, 0.0)), world_x: None, base_y: None, hn: [None; HOT_NUMS.len()], hf_set: 0, hf_val: 0 }
     }
+    #[inline(always)]
     pub fn num(&self, k: &str) -> Option<f64> {
         if k == "_eeWorldX" { return self.world_x; }
         if k == "_eeBaseY" { return self.base_y; }
-        match self.props.get(k) { Some(Val::Num(n)) => Some(*n), _ => None }
+        let h = key_hash(k);
+        let i = hot_slot(&HOT_NUMS, &HOT_NUM_H, h, k);
+        if i != usize::MAX { return self.hn[i]; }
+        match self.props.get_h(h, k) { Some(Val::Num(n)) => Some(*n), _ => None }
     }
-    pub fn flag(&self, k: &str) -> bool { matches!(self.props.get(k), Some(Val::Bool(true))) }
+    #[inline(always)]
+    pub fn flag(&self, k: &str) -> bool {
+        let h = key_hash(k);
+        let i = hot_slot(&HOT_FLAGS, &HOT_FLAG_H, h, k);
+        if i != usize::MAX { return self.hf_val & (1 << i) != 0; }
+        matches!(self.props.get_h(h, k), Some(Val::Bool(true)))
+    }
+    #[inline(always)]
     pub fn set_num(&mut self, k: &'static str, v: f64) {
         if k == "_eeWorldX" { self.world_x = Some(v); } else if k == "_eeBaseY" { self.base_y = Some(v); }
-        self.props.insert(k, Val::Num(v));
+        let h = key_hash(k);
+        let i = hot_slot(&HOT_NUMS, &HOT_NUM_H, h, k);
+        if i != usize::MAX {
+            if self.hn[i].map(f64::to_bits) == Some(v.to_bits()) { return; }
+            self.hn[i] = Some(v);
+        }
+        let f = hot_slot(&HOT_FLAGS, &HOT_FLAG_H, h, k);
+        if f != usize::MAX { self.hf_set &= !(1 << f); self.hf_val &= !(1 << f); }
+        self.props.insert_h(h, k, Val::Num(v));
     }
-    pub fn set_flag(&mut self, k: &'static str, v: bool) { self.props.insert(k, Val::Bool(v)); }
+    #[inline(always)]
+    pub fn set_flag(&mut self, k: &'static str, v: bool) {
+        let h = key_hash(k);
+        let f = hot_slot(&HOT_FLAGS, &HOT_FLAG_H, h, k);
+        if f != usize::MAX {
+            let bit = 1u8 << f;
+            if self.hf_set & bit != 0 && (self.hf_val & bit != 0) == v { return; }
+            self.hf_set |= bit;
+            if v { self.hf_val |= bit; } else { self.hf_val &= !bit; }
+        }
+        let i = hot_slot(&HOT_NUMS, &HOT_NUM_H, h, k);
+        if i != usize::MAX { self.hn[i] = None; }
+        self.props.insert_h(h, k, Val::Bool(v));
+    }
     /// `setAngle(deg)`: Phaser wraps the angle into [-180, 180)
     pub fn set_angle(&mut self, deg: f64) {
         let wrapped = -180.0 + ((((deg + 180.0) % 360.0) + 360.0) % 360.0);
