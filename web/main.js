@@ -1,13 +1,13 @@
 // Browser front end for the Rust port: the game (simulation, triggers, sprite state) runs in wasm, this file only draws what it hands over.
 import { AudioFx } from "./audio_fx.js";
 import { createEndFx } from "./endfx.js";
-import { createGL } from "./glr.js?v=20261130d";
+import { createGL } from "./glr.js?v=20261130e";
 import { showLoading } from "./loading.js";
 const params = new URLSearchParams(location.search);
 const LEVEL = params.get("level") || "1";
 const AUTO = params.get("auto");          // "N": play N frames without a keyboard (headless screenshots), jumping every ~JUMP frames
 const JUMP = Number(params.get("jump") || 0);
-const WASM = params.get("wasm") || "wd_core.wasm?v=20261130d";
+const WASM = params.get("wasm") || "wd_core.wasm?v=20261130e";
 const SHEETS = "../ref/assets/sheets/";
 const canvas = document.getElementById("c");
 const ctx = canvas.getContext("2d"); // transparent: the level layer is the WebGL canvas behind it
@@ -86,6 +86,7 @@ async function main() {
   const loadLevelText = async (id, levelText) => {
     LEVEL_ID = id;
     { let ldm = 0; try { ldm = JSON.parse(localStorage.getItem("gd_settings") || "{}").enableLDM ? 1 : 0; } catch (e) {} w.wd_set_ldm(ldm); } // Low Detail Mode counts from the moment the level is built
+    { let o = {}; try { o = JSON.parse(localStorage.getItem("gd_settings") || "{}") || {}; } catch (e) {} w.wd_set_view_opts(o.showGlow === false ? 0 : 1, o.enablePortalGuide === false ? 0 : 1, o.enableOrbGuide ? 1 : 0); }
     w.wd_set_official(/^\d{5,}$/.test(id) ? 0 : 1);
     w.wd_visual_seed((Math.random() * 4294967295) >>> 0);
     {
@@ -569,11 +570,11 @@ async function main() {
   addEventListener("keydown", down); addEventListener("keyup", up);
   const toGame = (e) => { const r = canvas.getBoundingClientRect(); const sc = Math.min(r.width / W, r.height / H); const ox = r.left + (r.width - W * sc) / 2, oy = r.top + (r.height - H * sc) / 2; return [(e.clientX - ox) / sc, (e.clientY - oy) / sc]; };
   canvas.addEventListener("wheel", (e) => { const [x, y] = toGame(e); w.wd_ui_wheel(x, y, e.deltaY); e.preventDefault(); }, { passive: false });
-  canvas.addEventListener("pointerdown", (e) => { if (loadingLevel) return; const [x, y] = toGame(e); w.wd_ui_pointer(0, x, y); if (!w.wd_ui_menu_active()) down(e); });
+  canvas.addEventListener("pointerdown", (e) => { if (loadingLevel) return; const [x, y] = toGame(e); w.wd_ui_pointer(0, x, y); if (!w.wd_ui_menu_active() && !w.wd_ui_over_start_pos(x, y)) down(e); });
   addEventListener("pointermove", (e) => { const [x, y] = toGame(e); w.wd_ui_pointer(1, x, y); });
   addEventListener("pointerup", (e) => { if (loadingLevel) return; const [x, y] = toGame(e); w.wd_ui_pointer(2, x, y); up(e); });
   let sliding = false, wasDead = false;
-  const startPlaying = () => { pvRestart = true; menuMode = false; paused = false; won = false; playTime = 0; jumps = 0; w.wd_ui_close_end(); attempts = 1; practiceOn = false; afx.stopMusic(); w.wd_ui_start_game(); applyOptions(); w.wd_game_begin_slide(); sliding = true; w.wd_ui_hud(); w.wd_ui_hud_pause(0); bump("gd_totalAttempts"); bumpLevel("Attempts"); w.wd_ui_attempt(1, w.wd_game_scene(0)); if (!ac) ensureAudio(); };
+  const startPlaying = () => { pvRestart = true; menuMode = false; paused = false; won = false; playTime = 0; jumps = 0; w.wd_ui_close_end(); attempts = 1; practiceOn = false; afx.stopMusic(); w.wd_ui_start_game(); applyOptions(); w.wd_game_begin_slide(); sliding = true; w.wd_ui_hud(); spGui = ""; w.wd_ui_hud_pause(0); bump("gd_totalAttempts"); bumpLevel("Attempts"); w.wd_ui_attempt(1, w.wd_game_scene(0)); if (!ac) ensureAudio(); };
   // the slide-in ends: the song starts and the pause button fades in
   const pollSlide = () => { if (!sliding) return; const ss = w.wd_game_slide_state(); if (ss === 2) { sliding = false; w.wd_ui_hud_pause(1); if (ac) startMusic(musicNow()); else ensureAudio().then(() => startMusic(musicNow())); } };
   const saveBest = () => {
@@ -589,6 +590,7 @@ async function main() {
     try { const a = JSON.parse(localStorage.getItem(`gd_${main ? "secret" : "user"}Coins_level_${LEVEL_ID}_slots`) || "[]"); for (const sl of a) if (sl >= 0 && sl < 3) saved |= 1 << sl; } catch (e) {}
     w.wd_ui_end_coins(main ? 1 : 0, count, o ? o.run : 0, o ? o.saved : saved);
   };
+  let spGui = "";
   const restarted = () => { pvRestart = true; saveBest(); bump("gd_totalAttempts"); bumpLevel("Attempts"); attempts++; w.wd_ui_attempt(attempts, w.wd_game_scene(0)); if (practiceOn && !readSettings().practiceMusicSync) { if (!source) startMusic(info.musicOffset || 0); } else startMusic(musicNow()); }; // practice without music sync keeps the song playing
   // ---- level editor host glue ----
   const edDown = new Set();
@@ -696,6 +698,7 @@ async function main() {
     const num = (v, d) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? Number(v) : d);
     w.wd_game_set_options(saved.noclip ? 1 : 0, saved.noclipAccuracy ? 1 : 0, num(saved.speedHack, 1), num(saved.respawnDelay, 1), saved.smartStartPos ? 1 : 0);
     w.wd_set_ldm(saved.enableLDM ? 1 : 0);
+    w.wd_set_view_opts(saved.showGlow ? 1 : 0, saved.enablePortalGuide ? 1 : 0, saved.enableOrbGuide ? 1 : 0);
     w.wd_game_set_hitbox_opts(saved.showHitboxes ? 1 : 0, saved.hitboxTrail ? 1 : 0, saved.hitboxesOnDeath ? 1 : 0);
     w.wd_ui_apply_hud();
     return saved;
@@ -750,6 +753,7 @@ async function main() {
       else if (ev === "PausePractice") { practiceOn = !practiceOn; w.wd_game_practice(0); w.wd_ui_practice(practiceOn ? 1 : 0); doResume(); doPause(); }
       else if (ev === "Checkpoint") { if (practiceOn) w.wd_game_practice(1); }
       else if (ev === "ClearCheckpoint") { if (practiceOn) w.wd_game_practice(2); }
+      else if (ev === "StartPosPrev" || ev === "StartPosNext") { if (!paused && !sliding && !won && w.wd_game_start_pos_count() > 0) { w.wd_game_change_start_pos(ev === "StartPosNext" ? 1 : -1); restarted(); } }
       else if (ev.startsWith("url:")) window.open(ev.slice(4), "_blank");
     }
   };
@@ -1152,6 +1156,7 @@ async function main() {
     if (!menuMode && buf[6] && !wasDead) { afx.playEffect("explode_11", { volume: 0.65 * afx.userSfx() }); if (!(practiceOn && !readSettings().practiceMusicSync)) stopSong(); }
     wasDead = !!buf[6];
     if (!menuMode) w.wd_ui_hud_update(Math.max(0, Math.min(100, buf[30] * 100)));
+    if (!menuMode) { const st = readSettings(), spKey = [w.wd_game_start_pos_index(), w.wd_game_start_pos_count(), st.startPosSwitcher ? 1 : 0, Math.min(1, Math.max(0.05, Number(st.startPosOpacity) || 1))]; if (spKey.join() !== spGui) { spGui = spKey.join(); w.wd_ui_start_pos(...spKey); } }
     if (!menuMode && !paused) {
       if (!won) { playTime += dt / 1000; if (held && !wasHeld) jumps++; wasHeld = held; }
       if (!won && w.wd_game_percent(2)) { won = true; winClock = 0; winStarted = false; } // the player starts flying into the end wall

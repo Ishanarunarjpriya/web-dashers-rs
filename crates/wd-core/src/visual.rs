@@ -204,6 +204,9 @@ pub struct Builder<'a> {
     pub legacy_color_level: bool,
     pub is_editor: bool,
     pub ldm: bool,
+    pub show_glow: bool,
+    pub portal_guide: bool,
+    pub orb_guide: bool,
     /// `_groupSprites`: sprite indices per group, in registration order (may repeat)
     pub group_sprites: BTreeMap<i64, Vec<usize>>,
     /// pad particle emitters (`_cullableEmitters`), as indices into `sprites`
@@ -228,7 +231,7 @@ fn re_persp_outline(f: &str) -> bool { f.starts_with("persp_outline_") }
 
 impl<'a> Builder<'a> {
     pub fn new(atlases: &'a Atlases, rng: &'a mut dyn FnMut() -> f64) -> Builder<'a> {
-        Builder { atlases, sprites: Vec::new(), spawn_order: 0.0, enter_channel: 0.0, parent_groups: Vec::new(), secret_slots: 0, user_slots: 0, secret_done: Vec::new(), user_done: Vec::new(), beasts: Vec::new(), glow_keys: HashSet::new(), next_object_id: 0, legacy_color_level: false, is_editor: false, ldm: false, group_sprites: BTreeMap::new(), emitters: Vec::new(), pad_emitters: false, lists: SpriteLists::default(), prev_pad_emitter: None, color_channel_sprites: BTreeMap::new(), channel_blending: [(1007i64, true)].into_iter().collect(), persp_cache: HashMap::new(), rng }
+        Builder { atlases, sprites: Vec::new(), spawn_order: 0.0, enter_channel: 0.0, parent_groups: Vec::new(), secret_slots: 0, user_slots: 0, secret_done: Vec::new(), user_done: Vec::new(), beasts: Vec::new(), glow_keys: HashSet::new(), next_object_id: 0, legacy_color_level: false, is_editor: false, ldm: false, show_glow: true, portal_guide: true, orb_guide: true, group_sprites: BTreeMap::new(), emitters: Vec::new(), pad_emitters: false, lists: SpriteLists::default(), prev_pad_emitter: None, color_channel_sprites: BTreeMap::new(), channel_blending: [(1007i64, true)].into_iter().collect(), persp_cache: HashMap::new(), rng }
     }
 
     /// The particle emitter of the pads that have one (`_spawnObject`'s pad branch): it only matters to the sprite world as a
@@ -398,7 +401,7 @@ impl<'a> Builder<'a> {
         s.set_num("_eeOrigAlpha", a);
         s.set_num("_eeLayer", 0.0);
         s.set_flag("_eeIsGlowSprite", true);
-        s.visible = !self.ldm; // `_isGlowVisible()`
+        s.visible = !self.ldm && self.show_glow; // `_isGlowVisible()`
         if let Some(wx) = world_x { s.set_num("_eeWorldX", wx); s.set_num("_eeBaseY", y); }
         Some(gi)
     }
@@ -940,8 +943,8 @@ impl<'a> Builder<'a> {
             self.sprites[ci_s].set_flag("_cantColor", cd.get_bool("Cant_Color") == Some(true));
             self.register_animated(ci_s, cd, o);
             if child_can_color == Some(true) { self.sprites[ci_s].set_flag("_canColor", true); }
-            let show_guide = if cd.get_bool("portalGuide") == Some(true) { !self.is_editor } else { true };
-            let show_guide2 = if cd.get_bool("orbGuide") == Some(true) { !self.is_editor } else { true };
+            let show_guide = if cd.get_bool("portalGuide") == Some(true) { !self.is_editor && self.portal_guide } else { true };
+            let show_guide2 = if cd.get_bool("orbGuide") == Some(true) { !self.is_editor && self.orb_guide } else { true };
             self.sprites[ci_s].visible = show_guide && show_guide2;
             if cd.get_bool("portalGuide") == Some(true) { self.sprites[ci_s].set_flag("_eePortalGuide", true); }
             if cd.get_bool("orbGuide") == Some(true) { self.sprites[ci_s].set_flag("_eeOrbGuide", true); }
@@ -1137,7 +1140,7 @@ impl<'a> Builder<'a> {
         s.set_num("_eeOrigAlpha", a);
         s.set_num("_eeLayer", 0.0);
         s.set_flag("_eeIsGlowSprite", true);
-        s.visible = !self.ldm;
+        s.visible = !self.ldm && self.show_glow;
         s.set_num("_eeWorldX", world_x);
         s.set_num("_eeBaseY", y);
         self.add_to_section(gi);
@@ -1419,7 +1422,7 @@ impl<'a> Builder<'a> {
                                 s.set_flag("_blackDefault", can && !(o.color1.map_or(false, |c| c > 0)));
                             }
                         }
-                        let ldm = self.ldm;
+                        let ldm = self.ldm || !self.show_glow;
                         { let s = &mut self.sprites[gi]; s.blend = ADD; s.set_alpha(0.425); s.set_num("_eeLayer", 0.0); s.set_flag("_eeIsGlowSprite", true); s.visible = !ldm; s.set_num("_eeWorldX", world_x); s.set_num("_eeBaseY", base_y); }
                         let a = self.sprites[gi].alpha;
                         self.sprites[gi].set_num("_eeOrigAlpha", a);

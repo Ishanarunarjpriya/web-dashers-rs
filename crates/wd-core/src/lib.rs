@@ -808,6 +808,13 @@ static LDM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(f
 const LDM_OBJECTS: [i64; 37] = [503, 505, 504, 1888, 1887, 1012, 1013, 1011, 1886, 1762, 1763, 1761, 1269, 1760, 1270, 1271, 1274, 1272, 1273, 1764, 1765, 1766, 1767, 1769, 1292, 1758, 1291, 1293, 1759, 1051, 1058, 1060, 1752, 1050, 1052, 1059, 1061];
 #[no_mangle]
 pub extern "C" fn wd_set_ldm(v: u32) { LDM.store(v != 0, std::sync::atomic::Ordering::Relaxed); if let Some(g) = GAME.lock().unwrap().as_mut() { g.ldm = v != 0; } }
+static VIEW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(7);
+#[no_mangle]
+pub extern "C" fn wd_set_view_opts(glow: u32, portal: u32, orb: u32) {
+    let v = (glow != 0) as u32 | ((portal != 0) as u32) << 1 | ((orb != 0) as u32) << 2;
+    let old = VIEW.swap(v, std::sync::atomic::Ordering::Relaxed);
+    if let Some(g) = GAME.lock().unwrap().as_mut() { g.set_view_opts(v, (old ^ v) & 1 != 0); }
+}
 fn attach_level_sprites(level: &level::Level, g: &mut game::Game, official: u32) { attach_level_sprites_ed(level, g, official, false) }
 
 fn attach_level_sprites_ed(level: &level::Level, g: &mut game::Game, official: u32, editor: bool) {
@@ -819,6 +826,8 @@ fn attach_level_sprites_ed(level: &level::Level, g: &mut game::Game, official: u
     b.pad_emitters = true;
     let ldm = LDM.load(std::sync::atomic::Ordering::Relaxed);
     b.ldm = ldm; g.ldm = ldm;
+    let view = VIEW.load(std::sync::atomic::Ordering::Relaxed);
+    b.show_glow = view & 1 != 0; b.portal_guide = view & 2 != 0; b.orb_guide = view & 4 != 0;
     b.channel_blending = g.settings.channel_blending.clone();
     b.legacy_color_level = g.settings.legacy_color_level;
     b.secret_done = g.coins.secret_done.clone();
@@ -863,6 +872,7 @@ fn attach_level_sprites_ed(level: &level::Level, g: &mut game::Game, official: u
     g.beasts.list = beasts;
     g.attach_sprites(sprites, groups, invisible, channels, emitters, lists, anim_names);
     g.fx.obj_ranges = obj_ranges.clone();
+    g.set_view_opts(view, false);
     if !editor {
         for (i, o) in objects.iter().enumerate() {
             if o.id.unwrap_or(0) != 2065 { continue; }
@@ -1094,6 +1104,10 @@ pub extern "C" fn wd_ui_page() -> usize { with_ui(|u| u.page) }
 pub extern "C" fn wd_ui_hud() { with_ui(|u| u.build_hud()); }
 #[no_mangle]
 pub extern "C" fn wd_ui_apply_hud() { with_ui(|u| u.apply_hud_options()); }
+#[no_mangle]
+pub extern "C" fn wd_ui_start_pos(index: f64, total: f64, on: u32, opacity: f64) { with_ui(|u| u.set_start_pos_gui(index, total, on != 0, opacity)); }
+#[no_mangle]
+pub extern "C" fn wd_ui_over_start_pos(x: f64, y: f64) -> u32 { with_ui(|u| u.over_start_pos_gui(x, y) as u32) }
 #[no_mangle]
 pub extern "C" fn wd_ui_hud_update(percent: f64) { with_ui(|u| u.set_percent(percent)); }
 #[no_mangle]

@@ -206,6 +206,15 @@ impl Game {
         fx.alpha_applied_glow = None;
     }
 
+    pub fn set_view_opts(&mut self, v: u32, glow_changed: bool) {
+        self.fx.portal_guide = v & 2 != 0;
+        self.fx.orb_guide = v & 4 != 0;
+        if glow_changed && !self.fx.editor_mode {
+            let vis = v & 1 != 0 && !self.ldm;
+            for s in self.fx.sprites.iter_mut() { if s.flag("_eeIsGlowSprite") { s.visible = vis; } }
+        }
+    }
+
     fn guide_hidden(&self, si: usize) -> bool {
         let s = &self.fx.sprites[si];
         (s.flag("_eePortalGuide") && !self.fx.portal_guide) || (s.flag("_eeOrbGuide") && !self.fx.orb_guide) || s.flag("_beastStaticHidden")
