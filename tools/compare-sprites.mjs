@@ -7,7 +7,8 @@ import { makeRecorder } from "./sprite-ref.mjs";
 const root = new URL("..", import.meta.url).pathname;
 const { H, ctx, scene, created } = await makeRecorder();
 const w = H.w;
-const files = fs.readdirSync(root + "ref/assets/levels").filter((f) => f.endsWith(".txt")).sort();
+const files = process.env.LEVEL ? [process.env.LEVEL] : fs.readdirSync(root + "ref/assets/levels").filter((f) => f.endsWith(".txt")).sort();
+const levelPath = (f) => (process.env.LEVEL ? f : root + "ref/assets/levels/" + f);
 const ONLY = process.argv[2] !== undefined && process.argv[2] !== "-" ? Number(process.argv[2]) : null;
 const SHOW = Number(process.argv[3] || 8);
 ctx.window.enableLDM = false;
@@ -44,7 +45,7 @@ let objsTotal = 0, objsBad = 0, spritesTotal = 0;
 const badById = {};
 for (let li = 0; li < files.length; li++) {
   if (ONLY !== null && li !== ONLY) continue;
-  const str = fs.readFileSync(root + "ref/assets/levels/" + files[li], "utf8");
+  const str = fs.readFileSync(levelPath(files[li]), "utf8");
   const lvl = ctx.parseLevel(str);
   const L = new ctx.LevelObject(scene, { _v: 0 });
   const normalized = ctx.LevelObject.prototype._normalizeTeleportPortals.call(L, lvl.objects);

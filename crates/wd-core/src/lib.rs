@@ -943,6 +943,21 @@ pub unsafe extern "C" fn wd_fx_center(gid: i64, out: *mut f64) {
 // ---- renderer hooks ----
 /// Tells the game about the textures (see `Game::render_setup`).
 #[no_mangle]
+pub extern "C" fn wd_art_state() -> usize {
+    out_str(with_game(|g| {
+        let q = |v: &Option<String>| v.as_ref().map_or("null".to_string(), |s| format!("\"{}\"", s));
+        format!("[{},{}]", q(&g.trig.gen.art_bg), q(&g.trig.gen.art_ground))
+    }))
+}
+#[no_mangle]
+pub extern "C" fn wd_art_textures(ground_tile_w: f64, has_ground2: u32, bg_height: f64) {
+    with_game(|g| {
+        if let Some(gr) = g.fx.ground.as_mut() { if ground_tile_w > 0.0 { gr.tile_w = ground_tile_w; } }
+        g.fx.has_ground2 = has_ground2 != 0;
+        g.fx.bg.apply_texture(bg_height);
+    });
+}
+#[no_mangle]
 pub extern "C" fn wd_render_setup(ground_tile_w: f64, has_ground2: u32, bg_height: f64) { with_game(|g| g.render_setup(ground_tile_w, has_ground2 != 0, bg_height)); }
 /// Builds the frame buffer; returns its length in f64s. Read it at `wd_render_ptr()`.
 #[no_mangle]

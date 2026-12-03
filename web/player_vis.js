@@ -1035,6 +1035,15 @@
             else color = ({ 35: 0xffff00, 36: 0xffff00, 67: 0x00ffff, 84: 0x00ffff, 1022: 0x00ff00, 1330: 0x000000, 1332: 0xff0000, 1333: 0xff0000, 140: 0xff00ff, 141: 0xff00ff, 1704: 0x00ff00, 1751: 0xff00ff })[id];
             if (color === undefined) color = v.primary();
             v.fx.push({ type: "ring", x, y: T - y, color, max: isPad ? 82 : 68, t: 0, dur: 300 });
+          } else if (kind === "shine" && !cfg.ldm && !o.menu) {
+            const [x, y, rot, fx, fy, ty, id] = a;
+            let names;
+            if (ty === 8) names = [[({ 200: "boost_01", 201: "boost_02", 202: "boost_03", 203: "boost_04", 1334: "boost_05" })[id] || "boost_02", "_shine_001.png", true]];
+            else {
+              const n = ({ 19: "06", 20: "03", 21: "03", 22: "04", 23: "04", 24: "05", 25: "05" })[ty] || (ty >= 9 && ty <= 11 ? "01" : "02");
+              names = [[`portalshine_${n}`, "_front_001.png", true], [`portalshine_${n}`, "_back_001.png", false]];
+            }
+            for (const [base, suffix, top] of names) v.fx.push({ type: "shine", frame: base + suffix, top, x, y: T - y, rot, fx: !!fx, fy: !!fy, t: 0, dur: 450 });
           } else if (kind === "tp") {
             v.streak.breakNext = true;
             if (cfg.ldm || o.menu) continue;
@@ -1082,7 +1091,11 @@
         const mx = (x) => this.mx(x), mf = this.mirrorP >= 0.5 ? -1 : 1;
         for (const f of v.fx) {
           const t = clamp(f.t / f.dur, 0, 1);
-          if (f.type === "ring" && top) {
+          if (f.type === "shine" && f.top === top) {
+            const fr = getFrame(f.frame);
+            const alpha = f.t < 50 ? f.t / 50 : Math.max(0, 1 - (f.t - 50) / 400);
+            if (fr) drawFrame({ img: fr.img, d: fr.d }, mx(f.x + ox), f.y + oy, f.rot * Math.PI / 180, (f.fx ? -1 : 1) * mf, f.fy ? -1 : 1, alpha, 0xffffff, 1, 0);
+          } else if (f.type === "ring" && top) {
             const radius = 10 + (1 - (1 - t) * (1 - t)) * (f.max - 10), alpha = Math.max(0, 1 - (1 - (1 - t) * (1 - t)));
             ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = alpha; ctx.fillStyle = "#" + (f.color & 0xffffff).toString(16).padStart(6, "0");
             ctx.beginPath(); ctx.arc(mx(f.x + ox), f.y + oy, radius, 0, TAU); ctx.fill(); ctx.restore();

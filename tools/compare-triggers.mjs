@@ -144,7 +144,7 @@ const fuzzLevel = makeFuzz(rnd, { beast: !!process.env.BEAST, text: !!process.en
 const FUZZ = Number(process.env.FUZZ || 0);
 const sources = FUZZ ? Array.from({ length: FUZZ }, (_, i) => ({ label: `fuzz#${i}`, str: fuzzLevel() })) : files.map((f) => { const raw = fs.readFileSync(root + "ref/assets/levels/" + f, "utf8"); return { label: f, str: raw.includes("\0") ? raw.replace(/\0/g, "").trim() : raw }; });
 
-const UNPORTED = new Set(["changeBackground", "changeGround", "shader", "teleport", "song", "sfx", "editSong", "editSfx", "area", "bgSpeed", "mgSpeed", "advFollow", "gradient", "keyframeAnim"]);
+const UNPORTED = new Set(["shader", "song", "sfx", "editSong", "editSfx", "area", "advFollow", "gradient", "keyframeAnim"]);
 const GENERIC_COMMON = ["uid", "spawnTriggered", "multiTrigger", "triggerChannel", "ord", "groups", "kind", "x", "y", "touchTriggered", "targetGroup", "centerGroup"];
 const strip = (t) => JSON.parse(JSON.stringify(t, (k, v) => (v instanceof Map ? Object.fromEntries(v) : v)));
 let bad = 0, framesTotal = 0, levelsDone = 0, checks = 0;
@@ -184,7 +184,7 @@ for (let li = 0; li < sources.length; li++) {
     L.loadLevel(str);
     if (COINS) { L._scene._totalsecretcoins = coinSeed.totalS; L._scene._totalusercoins = coinSeed.totalU; }
     const padEmitter = (c) => c.kind === "particles" && c.args?.[3]?.lifespan?.min === 250 && c.args?.[3]?.lifespan?.max === 450 && c.args?.[3]?.frequency === 24;
-    realImgs = REC.created.filter((c) => (c.kind === "image" && !c._eeEditorTrigger && !c.parentContainer?._eeEditorTrigger && (!String(c.frameName).startsWith("edit_") || c._particleSystem || c._eeEditorOnly)) || padEmitter(c) || (c.kind === "text" && c._eeTextObject));
+    realImgs = REC.created.filter((c) => (c.kind === "image" && !c._eeEditorTrigger && !c.parentContainer?._eeEditorTrigger && (!String(c.frameName).startsWith("edit_") || String(c.frameName).startsWith("edit_eDamage") || c._particleSystem || c._eeEditorOnly)) || padEmitter(c) || (c.kind === "text" && c._eeTextObject));
     ctx.__rnd = stream(777 + li); vm.runInContext("Math.random = __rnd", ctx); globalThis.__random = stream(777 + li);
   } else {
     const objs = ctx.LevelObject.prototype._normalizeTeleportPortals.call(L, lvl.objects);
