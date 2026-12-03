@@ -126,7 +126,7 @@ async function main() {
     loadingLevel = true; window.__onlineName = info.name; window.__onlineActive = true;
     try {
       await fadeTo(1, 150); w.wd_on_close(); if (w.wd_em_close) w.wd_em_close(); window.__createdPlayId = info.created || null; // a created level: quitting goes back to its level view // `_closePlayMenu(false, restart)`: the screen goes black in 150 ms, then the scene restarts into the level
-      window.__songData = info.songData || null; songBuf = null;
+      window.__songData = info.songData || null; songBuf = null; window.__onlineSongId = info.songId && info.songId !== "0" ? String(info.songId) : null;
       await ensureAudio(); if (ac && !songBuf && window.__songData) { try { songBuf = await ac.decodeAudioData(window.__songData.slice(0)); } catch (e) { songBuf = null; } }
       await loadLevelText(info.id, info.text); w.wd_menu_mode(0);
       loadingLevel = false; startPlaying(); fadeA = 0; fade = null; // the restarted scene has no cover
@@ -134,7 +134,7 @@ async function main() {
   };
   const loadSong = (id) => {
     const entry = levels.find((l) => l[2] === "level_" + id);
-    window.__songData = null; songBuf = null;
+    window.__songData = null; songBuf = null; window.__onlineSongId = null;
     if (AUTO || !entry) return Promise.resolve();
     const file = entry[4] || String(entry[1]).replaceAll(" ", "");
     return fetch(`../ref/assets/music/${file}.mp3`).then((r) => r.arrayBuffer()).then(async (ab) => { window.__songData = ab; if (ac) songBuf = await ac.decodeAudioData(ab.slice(0)); }).catch(() => {});
@@ -572,7 +572,7 @@ async function main() {
     if (!id) return null;
     const n = String(id);
     const cands = kind === "song" ? ["ng_song_" + n, "song_" + n, "music_" + n] : ["sfx_" + n, "sound_" + n, "playSound_" + n];
-    const has = kind === "song" ? (k) => trigSongSrc.has(k) : (k) => Object.prototype.hasOwnProperty.call(afx.sfx, k);
+    const has = kind === "song" ? (k) => trigSongSrc.has(k) || k === window.__onlineSongId : (k) => Object.prototype.hasOwnProperty.call(afx.sfx, k);
     for (const k of cands) if (has(k)) return k;
     return has(n) ? n : null;
   };
@@ -611,7 +611,7 @@ async function main() {
       trigSongEnd = t.end > 0 ? t.end : 0;
     };
     const cur = levels.find((l) => l[2] === "level_" + LEVEL_ID);
-    if (songBuf && cur && key === String(cur[0])) go(songBuf); else trigLoad(key).then(go);
+    if (songBuf && ((cur && key === String(cur[0])) || key === window.__onlineSongId)) go(songBuf); else trigLoad(key).then(go);
   };
   const trigStepSong = () => {
     if (!trigSong || !trigSongEnd || !ac) return;
@@ -803,6 +803,7 @@ async function main() {
   // the pause menu quits at once; the level-complete menu fades out for 400 ms and back in (`fadeInFromBlack`)
   const quitToMenu = () => {
     const fromEnd = won;
+    stopTriggerChannels();
     afx.playEffect("quitSound_01");
     const back = () => {
       sliding = false; doResume(); won = false; w.wd_ui_close_end(); if (source) { try { source.stop(); } catch (e) {} } menuMode = true; w.wd_menu_mode(1); w.wd_ui_main_menu_again(); afx.enterMenu();
