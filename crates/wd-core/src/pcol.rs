@@ -123,6 +123,13 @@ impl<'a> Sim<'a> {
     /// `fx:x,y,type,id,flags` — what `_orbpadHitEffect` needs (flags: 1 secret coin, 2 user coin)
     /// `_markActivatedOrbSprites`: the visual layer starts the click pulse of the orb sprites at this position
     fn mark_orb(&mut self, x: f64, y: f64) { self.vlog.push(format!("orb:{},{}", x, y)); }
+    fn shine_line(c: &Col, teleport_y: Option<f64>) -> String {
+        let (x, y, flip_x) = match teleport_y {
+            Some(ty) => (c.teleport_target_x.filter(|v| v.is_finite()).unwrap_or(c.x), ty, true),
+            None => (c.portal_x.filter(|v| v.is_finite()).unwrap_or(c.x), c.portal_y.filter(|v| v.is_finite()).unwrap_or(c.y), false),
+        };
+        format!("shine:{},{},{},{},{},{},{}", x, y, c.rotation_degrees, flip_x as u8, c.flip_y as u8, c.ty, c.id.unwrap_or(-1.0))
+    }
     fn fx_line(c: &Col) -> String { format!("fx:{},{},{},{},{}", c.x, c.y, c.ty, c.id.unwrap_or(-1.0), c.secret_coin as u8 | (c.user_coin as u8) << 1) }
 
     /// `tryCollectSecretCoin` / `tryCollectUserCoin` (the harnesses answer through `Env` instead)
@@ -403,7 +410,10 @@ impl<'a> Sim<'a> {
                 self.set_portal_free_mode(cols[i].free_mode);
             }
             let make_guide = is_pc && !self.is_activated(&cols[i]);
-            if make_guide { self.vlog.push(Self::fx_line(&cols[i])); }
+            if make_guide {
+                self.vlog.push(Self::fx_line(&cols[i]));
+                self.vlog.push(Self::shine_line(&cols[i], None));
+            }
             if is_pc && !self.is_activated(&cols[i]) { self.p.gd_land_flag = false; }
             let portal_y = cols[i].portal_y.unwrap_or(cols[i].y);
             let free = cols[i].free_mode;
@@ -416,6 +426,7 @@ impl<'a> Sim<'a> {
                             let exit = cy - player_size - 1.0;
                             if target_y >= exit { target_y = exit; }
                         }
+                        self.vlog.push(Self::shine_line(&cols[i], Some(target_y)));
                         self.p.y = target_y;
                         self.p.last_y = target_y;
                         self.p.last_ground_pos_y = target_y;

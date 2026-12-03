@@ -369,6 +369,8 @@ pub unsafe extern "C" fn wd_trig_set_anchors(ptr: *const f64, len: usize) {
 #[no_mangle]
 pub extern "C" fn wd_trig_frame(px: f64, py: f64, cx: f64, cy: f64, dt: f64, has_dual: u32, dual_y: f64, inputs: u32) {
     with_game(|g| {
+        g.e.player_world_x = px;
+        g.p.y = py;
         g.trigger_frame(triggers::Pos { player_x: px, player_y: py, camera_x: cx, camera_y: cy }, if has_dual != 0 { Some(dual_y) } else { None }, dt,
             triggers::Input { p1_hold: inputs & 1 != 0, p1_press: inputs & 2 != 0, p2_hold: inputs & 4 != 0, p2_press: inputs & 8 != 0 });
         g.update_visibility(cx);
@@ -942,6 +944,21 @@ pub unsafe extern "C" fn wd_fx_center(gid: i64, out: *mut f64) {
 
 // ---- renderer hooks ----
 /// Tells the game about the textures (see `Game::render_setup`).
+#[no_mangle]
+pub extern "C" fn wd_art_state() -> usize {
+    out_str(with_game(|g| {
+        let q = |v: &Option<String>| v.as_ref().map_or("null".to_string(), |s| format!("\"{}\"", s));
+        format!("[{},{}]", q(&g.trig.gen.art_bg), q(&g.trig.gen.art_ground))
+    }))
+}
+#[no_mangle]
+pub extern "C" fn wd_art_textures(ground_tile_w: f64, has_ground2: u32, bg_height: f64) {
+    with_game(|g| {
+        if let Some(gr) = g.fx.ground.as_mut() { if ground_tile_w > 0.0 { gr.tile_w = ground_tile_w; } }
+        g.fx.has_ground2 = has_ground2 != 0;
+        g.fx.bg.apply_texture(bg_height);
+    });
+}
 #[no_mangle]
 pub extern "C" fn wd_render_setup(ground_tile_w: f64, has_ground2: u32, bg_height: f64) { with_game(|g| g.render_setup(ground_tile_w, has_ground2 != 0, bg_height)); }
 /// Builds the frame buffer; returns its length in f64s. Read it at `wd_render_ptr()`.

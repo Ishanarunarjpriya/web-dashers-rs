@@ -144,7 +144,7 @@ const fuzzLevel = makeFuzz(rnd, { beast: !!process.env.BEAST, text: !!process.en
 const FUZZ = Number(process.env.FUZZ || 0);
 const sources = FUZZ ? Array.from({ length: FUZZ }, (_, i) => ({ label: `fuzz#${i}`, str: fuzzLevel() })) : files.map((f) => { const raw = fs.readFileSync(root + "ref/assets/levels/" + f, "utf8"); return { label: f, str: raw.includes("\0") ? raw.replace(/\0/g, "").trim() : raw }; });
 
-const UNPORTED = new Set(["changeBackground", "changeGround", "shader", "teleport", "song", "sfx", "editSong", "editSfx", "area", "bgSpeed", "mgSpeed", "advFollow", "gradient", "keyframeAnim"]);
+const UNPORTED = new Set(["shader", "song", "sfx", "editSong", "editSfx", "area", "advFollow", "gradient", "keyframeAnim"]);
 const GENERIC_COMMON = ["uid", "spawnTriggered", "multiTrigger", "triggerChannel", "ord", "groups", "kind", "x", "y", "touchTriggered", "targetGroup", "centerGroup"];
 const strip = (t) => JSON.parse(JSON.stringify(t, (k, v) => (v instanceof Map ? Object.fromEntries(v) : v)));
 let bad = 0, framesTotal = 0, levelsDone = 0, checks = 0;

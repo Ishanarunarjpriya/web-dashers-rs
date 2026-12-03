@@ -1,13 +1,13 @@
 // Browser front end for the Rust port: the game (simulation, triggers, sprite state) runs in wasm, this file only draws what it hands over.
 import { AudioFx } from "./audio_fx.js";
 import { createEndFx } from "./endfx.js";
-import { createGL } from "./glr.js?v=20261130e";
+import { createGL } from "./glr.js?v=20261202a";
 import { showLoading } from "./loading.js";
 const params = new URLSearchParams(location.search);
 const LEVEL = params.get("level") || "1";
 const AUTO = params.get("auto");          // "N": play N frames without a keyboard (headless screenshots), jumping every ~JUMP frames
 const JUMP = Number(params.get("jump") || 0);
-const WASM = params.get("wasm") || "wd_core.wasm?v=20261130e";
+const WASM = params.get("wasm") || "wd_core.wasm?v=20261202a";
 const SHEETS = "../ref/assets/sheets/";
 const canvas = document.getElementById("c");
 const ctx = canvas.getContext("2d"); // transparent: the level layer is the WebGL canvas behind it
@@ -79,7 +79,7 @@ async function main() {
     frameNames = frameTable;
     frames = frameTable.map(([a, f]) => { const at = atlas[a]; const d = at && at.frames[f]; return d ? { img: at.img, d } : null; });
   }
-  let LEVEL_ID = LEVEL, info = {}, bgImg = null, groundImg = null, ground2Img = null, frames = [];
+  let LEVEL_ID = LEVEL, info = {}, bgImg = null, groundImg = null, ground2Img = null, frames = [], artKey = "[null,null]", artSeq = 0;
   const standalone = {}; window.__standalone = standalone;
   const loadLevel = async (id) => loadLevelText(id, await loadText(`../ref/assets/levels/${id}.txt`));
   window.__WD.loadLevelText = (...a) => loadLevelText(...a); // test hook
@@ -109,6 +109,7 @@ async function main() {
     ground2Img = await loadImage(`../ref/assets/game-ground/groundSquare_${groundIdx}_2_001.png`).catch(() => null);
     standalone["groundSquare_main"] = groundImg; standalone["groundSquare_second"] = ground2Img;
     w.wd_render_setup(groundImg ? groundImg.width : 1012, ground2Img ? 1 : 0, bgImg ? bgImg.height : 0);
+    artKey = "[null,null]"; artSeq++;
     if (params.get("mode")) w.wd_game_set_start(Number(params.get("mode")), Number(params.get("speed") || 0), params.get("mini") ? 1 : 0, params.get("flip") ? 1 : 0, params.get("mirror") ? 1 : 0, params.get("dual") ? 1 : 0); // test hook
     w.wd_game_restart_level(-1);
     loadFrameTable();
@@ -827,8 +828,23 @@ async function main() {
     ctx.restore();
   };
   let postFinish = null;
+  const syncArt = () => {
+    if (window.WD_EDITOR_ON) return;
+    const a = text(w.wd_art_state());
+    if (a === artKey) return;
+    artKey = a;
+    const seq = ++artSeq;
+    const [bg, gr] = JSON.parse(a);
+    const gi = String((parseInt(gr ?? info.ground ?? "00", 10) || 0) + 1).padStart(2, "0");
+    Promise.all([loadImage(`../ref/assets/game-bg/game_bg_${bg ?? info.background ?? "01"}_001-hd.png`).catch(() => null), loadImage(`../ref/assets/game-ground/groundSquare_${gi}_001.png`).catch(() => null), loadImage(`../ref/assets/game-ground/groundSquare_${gi}_2_001.png`).catch(() => null)]).then(([b, g1, g2]) => {
+      if (seq !== artSeq) return;
+      bgImg = b; groundImg = g1; ground2Img = g2; standalone["groundSquare_main"] = g1; standalone["groundSquare_second"] = g2;
+      w.wd_art_textures(g1 ? g1.width : 0, g2 ? 1 : 0, b ? b.height : 0);
+    });
+  };
   const render = () => {
     fitCanvas();
+    syncArt();
     const n = w.wd_render_build();
     const buf = new Float64Array(w.memory.buffer, w.wd_render_ptr(), n);
     const camX = buf[0], camY = buf[1], count = buf[2] | 0, tiles = buf[18] | 0;

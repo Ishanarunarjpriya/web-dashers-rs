@@ -32,8 +32,8 @@ impl K {
         }
     }
     pub fn ported(self) -> bool {
-        !matches!(self, K::ChangeBackground | K::ChangeGround | K::Shader | K::Teleport | K::Song | K::Sfx | K::EditSong | K::EditSfx
-            | K::Area | K::BgSpeed | K::MgSpeed | K::AdvFollow | K::Gradient | K::KeyframeAnim)
+        !matches!(self, K::Shader | K::Song | K::Sfx | K::EditSong | K::EditSfx
+            | K::Area | K::AdvFollow | K::Gradient | K::KeyframeAnim)
     }
 }
 
@@ -138,6 +138,13 @@ pub struct Gen {
     pub exit: bool,
     pub exit_instant: bool,
     pub no_effects: bool,
+    pub tp_gravity: i64,
+    pub art_id: i64,
+    pub mod_x: f64,
+    pub mod_y: f64,
+    pub tp_y: Option<f64>,
+    pub use_player_x: bool,
+    pub use_player_y: bool,
     pub real_touch: bool,
     pub rg_ground: i64,
     pub rg_move: i64,
@@ -173,6 +180,10 @@ fn g_int(o: &LevelObject, k: i64, fb: i64) -> i64 {
 fn g_float(o: &LevelObject, k: i64, fb: f64) -> f64 {
     match g_raw(o, k) { Some(s) => match parse_float(s) { Some(v) if v.is_finite() => v, _ => fb }, None => fb }
 }
+fn art_speed(o: &LevelObject, k: i64, fb: f64) -> f64 {
+    let v = g_float(o, k, fb);
+    if !v.is_finite() || v.abs() > 999.0 { fb } else { v }
+}
 fn g_bool(o: &LevelObject, k: i64) -> bool { g_raw(o, k).map(|s| s.as_str()).unwrap_or("0") == "1" }
 fn g_pairs(o: &LevelObject, k: i64) -> Vec<(i64, i64)> {
     let s = g_raw(o, k).cloned().unwrap_or_default();
@@ -198,7 +209,7 @@ impl Gen {
             hide_attempts: 0, respawn_mode: 0, respawn_time: 0.0, degrees: 0.0, add: false, snap360: false, zoom: 1.0, events: Vec::new(), extra_id: 0,
             extra_id2: 0, block_a: 0, block_b: 0, p1: false, p2: false, player_pair: false, edge: 0, edge_target: 0, free_mode: false, edit_settings: false,
             easing: 1.0, padding: 0.0, exit: false, exit_instant: false, no_effects: false, real_touch: false, rg_ground: 2, rg_move: 4, edit_velocity: false, override_velocity: false, velocity_mod_x: 0.0, velocity_mod_y: 0.0, channel_only: false, change_channel: false, target_channel: 0, dont_slide: false, no_sfx: false, instant: false, gravity: 1.0, stop_jump: false,
-            stop_move: false, stop_rotate: false, stop_slide: false, passive: false,
+            stop_move: false, stop_rotate: false, stop_slide: false, passive: false, tp_gravity: 0, art_id: 0, mod_x: 0.0, mod_y: 0.0, tp_y: None, use_player_x: false, use_player_y: false,
             object_id: 0,
             gradient: GradientParsed { id: 0, layer: 0, blend: 0, groups: [0; 4], vertex_mode: false, disable: false, disable_all: false, color1: 1004, color2: 1004, hsv1: None, hsv2: None, rotation: 0.0, z: 0 },
             area: AreaParsed { id: 0, raw: o.clone(), groups: Vec::new(), effect_id: 0 },
@@ -392,6 +403,16 @@ pub fn parse(o: &LevelObject, b: Base) -> Option<Gen> {
             t.passive = true;
             t.target = g_int(o, 51, 0);
         }
+        K::ChangeBackground | K::ChangeGround => t.art_id = g_int(o, 533, 0),
+        K::BgSpeed => { t.mod_x = art_speed(o, 143, 0.1); t.mod_y = art_speed(o, 144, 0.1); }
+        K::MgSpeed => { t.mod_x = art_speed(o, 143, 0.3); t.mod_y = art_speed(o, 144, 0.5); }
+        K::Teleport => {
+            t.tp_gravity = g_int(o, 354, 0);
+            t.tp_y = if g_raw(o, 54).is_some() { Some(g_float(o, 54, 0.0)) } else { None };
+            t.use_player_x = g_bool(o, 352);
+            t.use_player_y = g_bool(o, 353);
+            t.no_effects = g_bool(o, 443);
+        }
         K::Gradient => t.gradient = GradientParsed::parse(o),
         K::Shader => t.shader = crate::shaders::ShaderParsed::parse(o, id),
         K::Area => t.area = AreaParsed::parse(o, id),
@@ -477,6 +498,12 @@ pub fn gen_json(t: &Gen) -> String {
             f("stopSlide", t.stop_slide.to_string()); f("p1", t.p1.to_string()); f("p2", t.p2.to_string());
         }
         K::LinkVisible => f("passive", "true".into()),
+        K::ChangeBackground | K::ChangeGround => f("artId", t.art_id.to_string()),
+        K::BgSpeed | K::MgSpeed => { f("modX", num(t.mod_x)); f("modY", num(t.mod_y)); }
+        K::Teleport => {
+            f("gravityMode", t.tp_gravity.to_string()); f("teleportY", t.tp_y.map_or("null".to_string(), num));
+            f("usePlayerX", t.use_player_x.to_string()); f("usePlayerY", t.use_player_y.to_string()); f("noEffects", t.no_effects.to_string());
+        }
         _ => {}
     }
     s.push('}');
@@ -505,6 +532,10 @@ pub struct GenState {
     pub idx: usize,
     pub reverse_idx: i64,
     pub direction_dirty: bool,
+    pub bg_speed_mod: (f64, f64),
+    pub mg_speed_mod: (f64, f64),
+    pub art_bg: Option<String>,
+    pub art_ground: Option<String>,
     pub fired: BTreeSet<i64>,
     pub touching: BTreeMap<i64, bool>,
     pub sequence: BTreeMap<usize, SeqState>,
@@ -568,7 +599,7 @@ pub struct GenState {
 impl Default for GenState {
     fn default() -> Self {
         GenState {
-            idx: 0, reverse_idx: -1, direction_dirty: false, fired: BTreeSet::new(), touching: BTreeMap::new(), sequence: BTreeMap::new(), scale_tweens: Vec::new(),
+            idx: 0, reverse_idx: -1, direction_dirty: false, bg_speed_mod: (0.1, 0.1), mg_speed_mod: (0.3, 0.5), art_bg: None, art_ground: None, fired: BTreeSet::new(), touching: BTreeMap::new(), sequence: BTreeMap::new(), scale_tweens: Vec::new(),
             time_events: Vec::new(), level_time: 0.0, points: 0.0, attempts: 0.0, timers: BTreeMap::new(), timer_seq: 0, persistent_timers: BTreeSet::new(),
             event_links: Vec::new(), event_stamps: BTreeMap::new(), group_scales: BTreeMap::new(), has_group_scales: false, scaled_colliders: BTreeSet::new(),
             link_visible: BTreeSet::new(), end_triggered: None, camera_offset: (0.0, 0.0), gameplay_offset: (0.0, 0.0), applied_camera_offset_y: 0.0,
@@ -635,6 +666,8 @@ impl Game {
         self.reset_gradients();
         let particles = std::mem::take(&mut self.trig.gen.particles.systems);
         self.trig.gen = GenState::default();
+        self.fx.bg.speed_x = 0.1;
+        self.fx.bg.speed_y = 0.1;
         self.trig.gen.particles.systems = particles;
         self.trig.gen.keyframes = keyframes;
         self.trig.gen.camera_guides = camera_guides;
@@ -885,7 +918,25 @@ impl Game {
                 if t.p1 { self.trig.gen.gravity_scale.0 = t.gravity; }
                 if t.p2 { self.trig.gen.gravity_scale.1 = t.gravity; }
             }
-            K::PlayerControl => self.trig.gen.pc_count += 1,
+            K::PlayerControl => {
+                self.trig.gen.pc_count += 1;
+                let (p1, p2, sj, sr, ss) = (t.p1, t.p2, t.stop_jump, t.stop_rotate, t.stop_slide);
+                self.apply_player_control_trigger(p1, p2, sj, sr, ss);
+            }
+            K::ChangeBackground => { if t.art_id > 0 { self.trig.gen.art_bg = Some(format!("{:02}", t.art_id)); } }
+            K::ChangeGround => {
+                if t.art_id > 0 { self.trig.gen.art_ground = Some(format!("{:02}", if t.art_id <= 1 { 0 } else { t.art_id - 1 })); }
+            }
+            K::BgSpeed => {
+                self.trig.gen.bg_speed_mod = (t.mod_x, t.mod_y);
+                self.fx.bg.speed_x = if t.mod_x.is_finite() { t.mod_x } else { 0.1 };
+                self.fx.bg.speed_y = if t.mod_y.is_finite() { t.mod_y } else { 0.1 };
+            }
+            K::MgSpeed => self.trig.gen.mg_speed_mod = (t.mod_x, t.mod_y),
+            K::Teleport => {
+                let (ux, uy, gm) = (t.use_player_x, t.use_player_y, t.tp_gravity);
+                self.teleport_player_from_trigger(e.target, e.center, ux, uy, gm);
+            }
             K::Reset => self.fire_reset(e.target),
             K::Gradient => self.fire_gradient(ti),
             K::Shader => self.fire_shader(ti),

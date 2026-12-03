@@ -76,6 +76,7 @@ pub struct Game {
     pub beasts: crate::beast::Beasts,
     pub delta_buffer: f64,
     pub space_was_down: bool,
+    pub controls_were_disabled: bool,
     pub physics_frame: f64,
     pub log: Vec<String>,
 }
@@ -373,7 +374,7 @@ impl Game {
             toggled: Default::default(), sec: crate::triggers::section_index(c.x), init_wh: None,
         }).collect();
         let disabled = vec![false; cols.len()];
-        Game { cm: crate::colors::ColorManager::new(327424.0, 64511.0), channel_blending: Default::default(), channel_blending_initial: Default::default(), ldm: false, settings: Default::default(), practice_mode: false, checkpoints: Vec::new(), screen_width: 1138.0, end_x_pos: 0.0, end_portal_game_y: 240.0, camera_x: -419.0, camera_y: 0.0, follow_camera_y: None, rotate_gameplay_enabled: true, sideways_proxies: Default::default(), level_won: false, end_camera_override: false, end_cam: None, death_timer: 0.0, death_sound_played: false, new_best_shown: false, had_new_best: false, last_percent: 0.0, best_percent: 0.0, total_deaths: 0.0, respawn_delay: 1.0, start_pos_index: None, mirror: Default::default(), coins: Default::default(), beasts: Default::default(), sp: Default::default(), mb: Default::default(), speed_hack: 1.0, start: StartOptions::default(), start_positions: Vec::new(), show_hitboxes: false, hitbox_trail_on: false, hitboxes_on_death: false, hitbox_trail: [Vec::new(), Vec::new()], p: Player::default(), p2: Player::default(), g: Globals::default(), e, cols, sections, sections_len, disabled, trig, fx: Default::default(), delta_buffer: 0.0, space_was_down: false, physics_frame: 0.0, log: Vec::new(), vlog: Vec::new() }
+        Game { cm: crate::colors::ColorManager::new(327424.0, 64511.0), channel_blending: Default::default(), channel_blending_initial: Default::default(), ldm: false, settings: Default::default(), practice_mode: false, checkpoints: Vec::new(), screen_width: 1138.0, end_x_pos: 0.0, end_portal_game_y: 240.0, camera_x: -419.0, camera_y: 0.0, follow_camera_y: None, rotate_gameplay_enabled: true, sideways_proxies: Default::default(), level_won: false, end_camera_override: false, end_cam: None, death_timer: 0.0, death_sound_played: false, new_best_shown: false, had_new_best: false, last_percent: 0.0, best_percent: 0.0, total_deaths: 0.0, respawn_delay: 1.0, start_pos_index: None, mirror: Default::default(), coins: Default::default(), beasts: Default::default(), sp: Default::default(), mb: Default::default(), speed_hack: 1.0, start: StartOptions::default(), start_positions: Vec::new(), show_hitboxes: false, hitbox_trail_on: false, hitboxes_on_death: false, hitbox_trail: [Vec::new(), Vec::new()], p: Player::default(), p2: Player::default(), g: Globals::default(), e, cols, sections, sections_len, disabled, trig, fx: Default::default(), delta_buffer: 0.0, space_was_down: false, controls_were_disabled: false, physics_frame: 0.0, log: Vec::new(), vlog: Vec::new() }
     }
 
     /// Everything the level provides to the simulation: colliders (with their groups) and triggers.
@@ -643,8 +644,81 @@ impl Game {
         self.sim_for(false, |s| { if on { s.cands = cands; s.enable_dual_mode(None); } else { s.disable_dual_mode(); } });
     }
 
+    /// `_stepLevelWhileDead`
+    fn step_level_while_dead(&mut self, delta_ms: f64) {
+        let dt = delta_ms / 1000.0;
+        let px = self.e.player_world_x;
+        self.animate_sprites(delta_ms);
+        self.begin_group_transform_batch();
+        self.step_move(dt);
+        self.update_generic(px, None, None, dt);
+        self.step_spawn(dt);
+        self.step_alpha(dt);
+        self.step_rotate(dt);
+        self.step_follow_y(dt);
+        self.step_follow(dt);
+        self.flush_group_transform_batch();
+        self.update_collision_triggers();
+        self.update_visibility(self.camera_x);
+        self.step_pulse(dt);
+        self.cm.step(dt);
+        self.apply_custom_enter_effects(self.camera_x);
+    }
+
+    /// `_applyPlayerControlTrigger`
+    pub(crate) fn apply_player_control_trigger(&mut self, p1: bool, p2: bool, stop_jump: bool, stop_rotate: bool, stop_slide: bool) {
+        let dual = self.e.is_dual;
+        for second in [false, true] {
+            if (!second && !p1) || (second && !(p2 && dual)) { continue; }
+            if stop_jump {
+                let p = if second { &mut self.p2 } else { &mut self.p };
+                if p.up_key_down { p.robot_touched_pad = true; }
+                p.up_key_down = false;
+                p.up_key_pressed = false;
+                p.queued_hold = false;
+                self.e.stop_jump_latch = true;
+            }
+            if stop_rotate { if second { self.p2.rotate_action_active = false; } else { self.p.rotate_action_active = false; } }
+            if stop_slide { if second { self.p2.slope_exit_vel = Some(0.0); } else { self.p.slope_exit_vel = Some(0.0); } }
+        }
+    }
+
+    /// `_teleportPlayerFromTrigger`
+    pub(crate) fn teleport_player_from_trigger(&mut self, target: i64, center: i64, use_player_x: bool, use_player_y: bool, gravity_mode: i64) {
+        let group = if target > 0 { target } else { center };
+        if group <= 0 { return; }
+        let (cx, cy) = self.group_center_pub(group);
+        if !use_player_x { self.e.player_world_x = cx; }
+        if !use_player_y { self.p.y = cy; self.p.last_y = cy; }
+        self.p.on_ground = false;
+        self.p.on_ceiling = false;
+        if gravity_mode > 0 && gravity_mode < 4 {
+            let flipped = if gravity_mode == 1 { false } else if gravity_mode == 2 { true } else { !self.p.gravity_flipped };
+            if self.p.gravity_flipped != flipped { self.sim_for(false, |s| s.flip_gravity(flipped, 0.5)); }
+        }
+        let off = self.e.player_world_x - self.g.center_x;
+        self.check_collisions(false, off);
+    }
+
+    /// `_enforceDisabledControls`
+    fn enforce_disabled_controls(&mut self, jump_held: bool) {
+        let disabled = [self.trig.gen.p1_controls_disabled, self.trig.gen.p2_controls_disabled];
+        for i in 0..2 {
+            if !disabled[i] || (i == 1 && !self.e.is_dual) { continue; }
+            let p = if i == 0 { &mut self.p } else { &mut self.p2 };
+            if p.up_key_down { p.robot_touched_pad = true; }
+            p.up_key_down = false;
+            p.up_key_pressed = false;
+            p.queued_hold = false;
+        }
+        let was = self.controls_were_disabled;
+        self.controls_were_disabled = disabled[0] || disabled[1];
+        if was && !self.controls_were_disabled && jump_held { self.push_button(); }
+    }
+
     /// `_pushButton`
     pub fn push_button(&mut self) {
+        if self.trig.gen.p1_controls_disabled && (!self.e.is_dual || self.trig.gen.p2_controls_disabled) { return; }
         if self.p.is_dead { return; }
         self.p.press_count = Some(self.p.press_count.unwrap_or(0.0) + 1.0);
         self.p2.press_count = Some(self.p2.press_count.unwrap_or(0.0) + 1.0);
@@ -762,6 +836,7 @@ impl Game {
             // _applyJumpInput
             if jump_held && !self.space_was_down { self.push_button(); } else if !jump_held && self.space_was_down { self.release_button(); }
             self.space_was_down = jump_held;
+            self.enforce_disabled_controls(jump_held);
             if self.mb.playing { self.macro_step(); }
             let input = self.p.clone();
             let both_balls_before = self.e.is_dual && self.p.is_ball && self.p2.is_ball;
@@ -1061,8 +1136,9 @@ impl Game {
                 if self.last_percent > self.best_percent { self.best_percent = self.last_percent; self.had_new_best = true; }
             }
             self.apply_shake(0.0);
+            self.step_level_while_dead(delta_ms);
             self.death_timer += delta_ms;
-            let limit = (if self.had_new_best { 1400.0 } else { 1000.0 }) * self.respawn_delay;
+            let limit = (self.trig.gen.respawn_time.unwrap_or(1.0) * 1000.0 + if self.had_new_best { 400.0 } else { 0.0 }) * self.respawn_delay;
             if self.death_timer > limit {
                 let sp = self.start_pos_index;
                 self.restart_level(sp);
