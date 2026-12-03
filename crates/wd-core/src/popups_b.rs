@@ -115,6 +115,7 @@ pub struct PopB {
     st_closing: bool,
     st_vals: [String; 7],
     st_nodes: [usize; 7],
+    st_scroll: Option<usize>,
     // Level stats popup
     pub ls_name: String,
     pub ls_attempts: u64,
@@ -136,7 +137,7 @@ impl Default for PopB {
             kb_sub: None, kb_root: 0,
             va_busy: false, va_open: false, va_input: String::new(), va_focus: false, va_msg: 0, va_alt: None, va_last_alt: -1, va_msg_node: 0, va_ph: 0, va_typed: 0,
             va_cursor: 0, va_bar: (0.0, 0.0, 0.0), va_fade: 0,
-            st_open: false, st_closing: false, st_vals: Default::default(), st_nodes: [0; 7],
+            st_open: false, st_closing: false, st_vals: Default::default(), st_nodes: [0; 7], st_scroll: None,
             ls_name: String::new(), ls_attempts: 0, ls_jumps: 0, ls_best: 0, ls_practice: 0, ls_open: false,
         }
     }
@@ -814,17 +815,28 @@ impl Ui {
         self.pb_text(root, tag, d, "bigFont", 55.0, "Stats", cx, 65.0, 0.5, 0.5, 0xffffff);
         let (top, bottom) = (102.0, 528.0);
         let (left, right) = (a + 7.8, a + pw - 7.8);
-        let (rw, rows) = (right - left, 7usize);
-        let rh = (bottom - top) / rows as f64;
+        let rw = right - left;
+        let rows = 7usize;
+        let rh = 80.0;
+        let vis = bottom - top;
+        let total = rows as f64 * rh;
+        let max_scroll = (total - vis).max(0.0);
         let labels = ["Total Jumps:", "Total Attempts:", "Completed Levels:", "Total Deaths:", "Total Secret Coins:", "Total User Coins:", "???:"];
+        let (content, si) = self.scroll_area(root, cx, top + vis / 2.0, rw, vis, total, d, tag);
+        let mut si = si;
+        if let Some(old) = self.pb.st_scroll { if old != si { let e = self.scrolls.pop().unwrap(); self.scrolls[old] = e; si = old; } }
+        self.pb.st_scroll = Some(si);
+        self.node(content).y = 0.0;
+        self.scrolls[si].base_y = 0.0; self.scrolls[si].max = max_scroll;
+        self.set_scroll(si, 0.0);
         for i in 0..rows {
             let cy = top + i as f64 * rh + rh / 2.0;
             let col = if i % 2 == 0 { 0xac531e } else { 0xcf6d30 };
-            self.pb_rect(root, tag, d, Kind::Rect, cx - rw / 2.0, cy - rh / 2.0, rw, rh, col, 1.0, 0.0);
-            if i > 0 { self.pb_rect(root, tag, d, Kind::Rect, cx - rw / 2.0, top + i as f64 * rh - 0.25, rw, 0.5, 0, 1.0, 0.0); }
-            self.pb_text(root, tag, d, "goldFont", 34.0, labels[i], left + 20.0, cy, 0.0, 0.5, 0xffffff);
+            self.pb_rect(content, tag, d + 0.01, Kind::Rect, cx - rw / 2.0, cy - rh / 2.0, rw, rh, col, 1.0, 0.0);
+            if i > 0 { self.pb_rect(content, tag, d + 0.01, Kind::Rect, cx - rw / 2.0, top + i as f64 * rh - 0.25, rw, 0.5, 0, 1.0, 0.0); }
+            self.pb_text(content, tag, d + 0.02, "goldFont", 34.0, labels[i], left + 20.0, cy, 0.0, 0.5, 0xffffff);
             let v = self.pb.st_vals[i].clone();
-            self.pb.st_nodes[i] = self.pb_text(root, tag, d, "goldFont", 34.0, &v, right - 20.0, cy, 1.0, 0.5, 0xffffff);
+            self.pb.st_nodes[i] = self.pb_text(content, tag, d + 0.02, "goldFont", 34.0, &v, right - 20.0, cy, 1.0, 0.5, 0xffffff);
         }
         let back = self.pb_image(root, tag, d, "GJ_GameSheet03", "GJ_arrow_03_001.png", cx - 535.0, 30.0, 1.0);
         self.make_bouncy(back, 1.0, Cond::Always, Action::Pop("st_close", 0));
@@ -833,6 +845,7 @@ impl Ui {
     fn close_stats(&mut self) {
         if !self.pb.st_open || self.pb.st_closing { return; }
         self.pb.st_closing = true;
+        if let Some(si) = self.pb.st_scroll.take() { if let Some(sc) = self.scrolls.get_mut(si) { sc.zone = usize::MAX; sc.max = 0.0; sc.y = 0.0; } }
         let ids: Vec<usize> = (0..self.nodes.len()).filter(|&i| self.get(i).map_or(false, |n| n.tag == "pb_st_ov")).collect();
         for i in ids { self.tween_to(i, &[(Prop::Alpha, 0.0)], 500.0, Ease::Linear, Then::Nothing); }
         let roots: Vec<usize> = (0..self.nodes.len()).filter(|&i| self.get(i).map_or(false, |n| n.tag == "pb_st" && n.parent.is_none())).collect();

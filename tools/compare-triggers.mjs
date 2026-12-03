@@ -184,7 +184,7 @@ for (let li = 0; li < sources.length; li++) {
     L.loadLevel(str);
     if (COINS) { L._scene._totalsecretcoins = coinSeed.totalS; L._scene._totalusercoins = coinSeed.totalU; }
     const padEmitter = (c) => c.kind === "particles" && c.args?.[3]?.lifespan?.min === 250 && c.args?.[3]?.lifespan?.max === 450 && c.args?.[3]?.frequency === 24;
-    realImgs = REC.created.filter((c) => (c.kind === "image" && !c._eeEditorTrigger && !c.parentContainer?._eeEditorTrigger && (!String(c.frameName).startsWith("edit_") || c._particleSystem || c._eeEditorOnly)) || padEmitter(c) || (c.kind === "text" && c._eeTextObject));
+    realImgs = REC.created.filter((c) => (c.kind === "image" && !c._eeEditorTrigger && !c.parentContainer?._eeEditorTrigger && (!String(c.frameName).startsWith("edit_") || String(c.frameName).startsWith("edit_eDamage") || c._particleSystem || c._eeEditorOnly)) || padEmitter(c) || (c.kind === "text" && c._eeTextObject));
     ctx.__rnd = stream(777 + li); vm.runInContext("Math.random = __rnd", ctx); globalThis.__random = stream(777 + li);
   } else {
     const objs = ctx.LevelObject.prototype._normalizeTeleportPortals.call(L, lvl.objects);

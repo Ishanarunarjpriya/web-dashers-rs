@@ -404,4 +404,15 @@ impl Ui {
     }
 
     fn ed_so_close(&mut self) { self.kill_tag("ed_so"); self.ed.so_open = false; }
+
+    /// Escape closes the topmost open editor popup (color picker, then the pickers, then object/level popups).
+    pub(crate) fn ed_escape(&mut self) {
+        if self.ed.cp.open { self.ed_cp_close(); return; }
+        if self.ed.ho.kind.is_some() { self.ed_ho_close(); return; }
+        if self.ed.so_open { self.ed_so_close(); return; }
+        if self.has_tag("ed_sps") { self.kill_tag("ed_sps"); return; }
+        if self.ed.gp.open { self.kill_tag("ed_gp"); self.ed.gp.open = false; return; }
+        if self.has_tag("ed_op") { self.ed_op_close(); return; }
+        if self.ed.ls_open { self.ed_ls_close(); }
+    }
 }

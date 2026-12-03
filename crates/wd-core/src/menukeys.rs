@@ -3,7 +3,7 @@
 use crate::ui::*;
 
 impl Ui {
-    fn has_tag(&self, tag: &str) -> bool { self.nodes.iter().flatten().any(|n| n.tag.starts_with(tag)) }
+    pub(crate) fn has_tag(&self, tag: &str) -> bool { self.nodes.iter().flatten().any(|n| n.tag.starts_with(tag)) }
 
     /// a text field has the keyboard: keys belong to it
     fn typing(&self) -> bool {
@@ -79,7 +79,9 @@ impl Ui {
 
     /// the editor actions of the keybinds: 0 / 1 / 2 build, edit, delete tab; 3..6 move the selection up, left, down, right (`big` = 60, else 1)
     pub fn ed_key_action(&mut self, which: u32, big: bool) {
-        if !self.ed.on || self.ed.pt || self.ed.pm || self.typing() { return; }
+        if !self.ed.on || self.ed.pt || self.ed.pm { return; }
+        if which == 9 { self.ed_escape(); return; }
+        if self.typing() { return; }
         let a = if big { 60.0 } else { 1.0 };
         match which {
             0..=2 => { self.ed_action("EdTab", which as usize); }

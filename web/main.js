@@ -774,6 +774,7 @@ async function main() {
     }
     const k = (id) => kbIs(id, e.code);
     if (window.WD_EDITOR_ON) { // the editor: tabs, moving the selection, zoom
+      if (e.code === "Escape" && !e.repeat) { w.wd_ed_key_action(9, 1); e.preventDefault(); return; }
       const act = [["editorTab1", 0], ["editorTab2", 1], ["editorTab3", 2], ["editorMoveUp", 3], ["editorMoveLeft", 4], ["editorMoveDown", 5], ["editorMoveRight", 6], ["zoomIn", 7], ["zoomOut", 8]];
       for (const [id, n] of act) if (k(id) && (!e.repeat || n >= 3)) { w.wd_ed_key_action(n, e.shiftKey ? 0 : 1); if (n >= 3 && n <= 6 && !kbIs("jump", e.code)) e.preventDefault(); }
       if (k("toggleMusic") && !e.repeat) { if (ac) { if (ac.state === "running") ac.suspend(); else ac.resume(); } }
