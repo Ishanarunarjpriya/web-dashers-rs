@@ -1,5 +1,5 @@
 // Random trigger-heavy levels shared by the differential tests (every ported trigger kind, dense groups).
-export const GENERIC_IDS = [3643, 3643, 1912, 1912, 2068, 3607, 3607, 3619, 3619, 3619, 3620, 3620, 3641, 3614, 3614, 3615, 3617, 2067, 2067, 1935, 3600, 3618, 1916, 2901, 1913, 2015, 2899, 3604, 3604, 3609, 2066, 1917, 1917, 1932, 3662, 2062, 2925, 1914];
+export const GENERIC_IDS = [3643, 3643, 1912, 1912, 2068, 3607, 3607, 3619, 3619, 3619, 3620, 3620, 3641, 3614, 3614, 3615, 3617, 2067, 2067, 1935, 3600, 3618, 1916, 2901, 1913, 2015, 2899, 3604, 3604, 3609, 2066, 1917, 1917, 1932, 3662, 2062, 2925, 1914, 1934, 3602, 3603, 3605];
 export function makeFuzz(rnd, opts = {}) {
 return function fuzzLevel() {
   const parts = ["kA4,0"];
@@ -83,6 +83,20 @@ return function fuzzLevel() {
       if (gid === 2062) add(164, Math.floor(rnd() * 6));
       if (gid === 2925) { add(111, rnd() < 0.5 ? 1 : 0); add(112, rnd() < 0.6 ? 1 : 0); add(113, num(-1, 45)); add(114, num(-0.3, 1.3)); }
       if (gid === 1914) { add(10, num(0, 2)); add(30, Math.floor(rnd() * 19)); add(85, num(0, 4)); add(101, Math.floor(rnd() * 3)); add(110, rnd() < 0.4 ? 1 : 0); add(465, rnd() < 0.4 ? 1 : 0); }
+      if (gid === 1934 || gid === 3602 || gid === 3603 || gid === 3605) {
+        add(392, pick([0, 1, 2, 4, 1934, 3602, 3603, 3605]));
+        add(406, pick([num(-1, 3), 0, 0.5, 1, 1.5, 2]));
+        add(404, pick([Math.floor(rnd() * 25) - 12, 0, 12, -12]));
+        add(405, Math.floor(rnd() * 9) - 4);
+        if (rnd() < 0.5) add(414, 1);
+        if (rnd() < 0.5) add(399, 1);
+        if (rnd() < 0.5) add(400, 1);
+        add(432, Math.floor(rnd() * 3));
+        add(408, Math.floor(rnd() * 3000));
+        add(409, Math.floor(rnd() * 2000));
+        add(410, Math.floor(rnd() * 3000));
+        add(411, Math.floor(rnd() * 2000));
+      }
       parts.push(o.join(","));
       continue;
     }

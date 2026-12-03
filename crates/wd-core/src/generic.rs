@@ -32,8 +32,7 @@ impl K {
         }
     }
     pub fn ported(self) -> bool {
-        !matches!(self, K::Shader | K::Song | K::Sfx | K::EditSong | K::EditSfx
-            | K::Area | K::AdvFollow | K::Gradient | K::KeyframeAnim)
+        !matches!(self, K::Shader | K::Area | K::AdvFollow | K::Gradient | K::KeyframeAnim)
     }
 }
 
@@ -164,6 +163,18 @@ pub struct Gen {
     pub stop_rotate: bool,
     pub stop_slide: bool,
     pub passive: bool,
+    pub sound_id: i64,
+    pub volume: f64,
+    pub sound_speed: f64,
+    pub pitch: i64,
+    pub snd_loop: bool,
+    pub prep: bool,
+    pub load_prep: bool,
+    pub track_id: i64,
+    pub snd_start: f64,
+    pub snd_fade_in: f64,
+    pub snd_end: f64,
+    pub snd_fade_out: f64,
     /// object id, for the 2.2 visual trigger dispatch
     pub object_id: i64,
     pub gradient: GradientParsed,
@@ -210,6 +221,7 @@ impl Gen {
             extra_id2: 0, block_a: 0, block_b: 0, p1: false, p2: false, player_pair: false, edge: 0, edge_target: 0, free_mode: false, edit_settings: false,
             easing: 1.0, padding: 0.0, exit: false, exit_instant: false, no_effects: false, real_touch: false, rg_ground: 2, rg_move: 4, edit_velocity: false, override_velocity: false, velocity_mod_x: 0.0, velocity_mod_y: 0.0, channel_only: false, change_channel: false, target_channel: 0, dont_slide: false, no_sfx: false, instant: false, gravity: 1.0, stop_jump: false,
             stop_move: false, stop_rotate: false, stop_slide: false, passive: false, tp_gravity: 0, art_id: 0, mod_x: 0.0, mod_y: 0.0, tp_y: None, use_player_x: false, use_player_y: false,
+            sound_id: 0, volume: 1.0, sound_speed: 1.0, pitch: 0, snd_loop: false, prep: false, load_prep: false, track_id: 0, snd_start: 0.0, snd_fade_in: 0.0, snd_end: 0.0, snd_fade_out: 0.0,
             object_id: 0,
             gradient: GradientParsed { id: 0, layer: 0, blend: 0, groups: [0; 4], vertex_mode: false, disable: false, disable_all: false, color1: 1004, color2: 1004, hsv1: None, hsv2: None, rotation: 0.0, z: 0 },
             area: AreaParsed { id: 0, raw: o.clone(), groups: Vec::new(), effect_id: 0 },
@@ -413,6 +425,20 @@ pub fn parse(o: &LevelObject, b: Base) -> Option<Gen> {
             t.use_player_y = g_bool(o, 353);
             t.no_effects = g_bool(o, 443);
         }
+        K::Song | K::Sfx | K::EditSong | K::EditSfx => {
+            t.sound_id = g_int(o, 392, 0);
+            t.volume = js_max(0.0, js_min(2.0, g_float(o, 406, 1.0)));
+            t.sound_speed = m::pow(2.0, g_int(o, 404, 0) as f64 / 12.0);
+            t.pitch = g_int(o, 405, 0);
+            t.snd_loop = g_bool(o, 414);
+            t.prep = g_bool(o, 399);
+            t.load_prep = g_bool(o, 400);
+            t.track_id = g_int(o, 432, 0);
+            t.snd_start = js_max(0.0, g_int(o, 408, 0) as f64 / 1000.0);
+            t.snd_fade_in = js_max(0.0, g_int(o, 409, 0) as f64 / 1000.0);
+            t.snd_end = js_max(0.0, g_int(o, 410, 0) as f64 / 1000.0);
+            t.snd_fade_out = js_max(0.0, g_int(o, 411, 0) as f64 / 1000.0);
+        }
         K::Gradient => t.gradient = GradientParsed::parse(o),
         K::Shader => t.shader = crate::shaders::ShaderParsed::parse(o, id),
         K::Area => t.area = AreaParsed::parse(o, id),
@@ -500,6 +526,11 @@ pub fn gen_json(t: &Gen) -> String {
         K::LinkVisible => f("passive", "true".into()),
         K::ChangeBackground | K::ChangeGround => f("artId", t.art_id.to_string()),
         K::BgSpeed | K::MgSpeed => { f("modX", num(t.mod_x)); f("modY", num(t.mod_y)); }
+        K::Song | K::Sfx | K::EditSong | K::EditSfx => {
+            f("soundId", t.sound_id.to_string()); f("volume", num(t.volume)); f("speed", num(t.sound_speed)); f("pitch", t.pitch.to_string());
+            f("loop", t.snd_loop.to_string()); f("prep", t.prep.to_string()); f("loadPrep", t.load_prep.to_string()); f("trackId", t.track_id.to_string());
+            f("start", num(t.snd_start)); f("fadeIn", num(t.snd_fade_in)); f("end", num(t.snd_end)); f("fadeOut", num(t.snd_fade_out));
+        }
         K::Teleport => {
             f("gravityMode", t.tp_gravity.to_string()); f("teleportY", t.tp_y.map_or("null".to_string(), num));
             f("usePlayerX", t.use_player_x.to_string()); f("usePlayerY", t.use_player_y.to_string()); f("noEffects", t.no_effects.to_string());
@@ -639,6 +670,7 @@ pub(crate) struct Eff { target: i64, center: i64, copy: bool }
 
 impl Game {
     pub fn reset_generic(&mut self, clear_persistent: bool) {
+        self.vlog.push("stopTrigSnd".to_string());
         self.trig.chans.reset();
         let kept: BTreeMap<i64, Timer> = if clear_persistent { BTreeMap::new() } else {
             let keep = self.trig.gen.persistent_timers.clone();
@@ -937,6 +969,10 @@ impl Game {
                 let (ux, uy, gm) = (t.use_player_x, t.use_player_y, t.tp_gravity);
                 self.teleport_player_from_trigger(e.target, e.center, ux, uy, gm);
             }
+            K::Song => self.vlog.push(format!("songTrig:{},{},{},{},{},{},{},{},{},{},{}", t.prep as u8, t.load_prep as u8, t.sound_id, t.volume, t.sound_speed, t.pitch, t.snd_loop as u8, t.snd_start, t.snd_end, t.snd_fade_in, t.snd_fade_out)),
+            K::Sfx => self.vlog.push(format!("sfxTrig:{},{},{},{},{},{}", t.sound_id, t.volume, t.sound_speed, t.pitch, t.snd_loop as u8, t.snd_start)),
+            K::EditSong => self.vlog.push(format!("editSongTrig:{},{},{},{},{},{},{}", t.sound_id, t.volume, t.sound_speed, t.snd_start, t.snd_end, t.snd_fade_in, t.snd_fade_out)),
+            K::EditSfx => self.vlog.push(format!("editSfxTrig:{},{},{},{}", t.sound_id, t.volume, t.sound_speed, t.snd_fade_out)),
             K::Reset => self.fire_reset(e.target),
             K::Gradient => self.fire_gradient(ti),
             K::Shader => self.fire_shader(ti),
