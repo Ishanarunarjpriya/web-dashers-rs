@@ -240,8 +240,10 @@ for (let li = 0; li < sources.length; li++) {
     const gs = fs.readFileSync(root + "ref/assets/scripts/core/game-scene.js", "utf8");
     const a = gs.indexOf("  _rotateGameplay(trig) {"), b = gs.indexOf("  _applyPlayerControlTrigger(", a);
     L._scene._rotateGameplay = vm.runInContext(`(class { ${gs.slice(a, b)} })`, ctx).prototype._rotateGameplay;
+    const ta = gs.indexOf("  _teleportPlayerFromTrigger(trig) {"), tb = gs.indexOf("  _enforceDisabledControls(", ta);
+    L._scene._teleportPlayerFromTrigger = vm.runInContext(`(class { ${gs.slice(ta, tb)} })`, ctx).prototype._teleportPlayerFromTrigger;
     Object.defineProperty(L._scene, "_level", { value: L, writable: true, configurable: true });
-    L._scene._player = { flipGravity(f) { L._scene._state.gravityFlipped = f; } };
+    L._scene._player = { flipGravity(f) { L._scene._state.gravityFlipped = f; }, checkCollisions() {} };
     L._scene._isDual = false;
   }
   w.wd_set_rotate_gameplay(typeof L._scene?._rotateGameplay === "function" ? 1 : 0);

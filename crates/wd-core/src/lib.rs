@@ -369,6 +369,7 @@ pub unsafe extern "C" fn wd_trig_set_anchors(ptr: *const f64, len: usize) {
 #[no_mangle]
 pub extern "C" fn wd_trig_frame(px: f64, py: f64, cx: f64, cy: f64, dt: f64, has_dual: u32, dual_y: f64, inputs: u32) {
     with_game(|g| {
+        g.trigger_test = true;
         g.e.player_world_x = px;
         g.p.y = py;
         g.trigger_frame(triggers::Pos { player_x: px, player_y: py, camera_x: cx, camera_y: cy }, if has_dual != 0 { Some(dual_y) } else { None }, dt,
