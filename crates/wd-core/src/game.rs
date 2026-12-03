@@ -77,6 +77,7 @@ pub struct Game {
     pub delta_buffer: f64,
     pub space_was_down: bool,
     pub controls_were_disabled: bool,
+    pub trigger_test: bool,
     pub physics_frame: f64,
     pub log: Vec<String>,
 }
@@ -374,7 +375,7 @@ impl Game {
             toggled: Default::default(), sec: crate::triggers::section_index(c.x), init_wh: None,
         }).collect();
         let disabled = vec![false; cols.len()];
-        Game { cm: crate::colors::ColorManager::new(327424.0, 64511.0), channel_blending: Default::default(), channel_blending_initial: Default::default(), ldm: false, settings: Default::default(), practice_mode: false, checkpoints: Vec::new(), screen_width: 1138.0, end_x_pos: 0.0, end_portal_game_y: 240.0, camera_x: -419.0, camera_y: 0.0, follow_camera_y: None, rotate_gameplay_enabled: true, sideways_proxies: Default::default(), level_won: false, end_camera_override: false, end_cam: None, death_timer: 0.0, death_sound_played: false, new_best_shown: false, had_new_best: false, last_percent: 0.0, best_percent: 0.0, total_deaths: 0.0, respawn_delay: 1.0, start_pos_index: None, mirror: Default::default(), coins: Default::default(), beasts: Default::default(), sp: Default::default(), mb: Default::default(), speed_hack: 1.0, start: StartOptions::default(), start_positions: Vec::new(), show_hitboxes: false, hitbox_trail_on: false, hitboxes_on_death: false, hitbox_trail: [Vec::new(), Vec::new()], p: Player::default(), p2: Player::default(), g: Globals::default(), e, cols, sections, sections_len, disabled, trig, fx: Default::default(), delta_buffer: 0.0, space_was_down: false, controls_were_disabled: false, physics_frame: 0.0, log: Vec::new(), vlog: Vec::new() }
+        Game { cm: crate::colors::ColorManager::new(327424.0, 64511.0), channel_blending: Default::default(), channel_blending_initial: Default::default(), ldm: false, settings: Default::default(), practice_mode: false, checkpoints: Vec::new(), screen_width: 1138.0, end_x_pos: 0.0, end_portal_game_y: 240.0, camera_x: -419.0, camera_y: 0.0, follow_camera_y: None, rotate_gameplay_enabled: true, sideways_proxies: Default::default(), level_won: false, end_camera_override: false, end_cam: None, death_timer: 0.0, death_sound_played: false, new_best_shown: false, had_new_best: false, last_percent: 0.0, best_percent: 0.0, total_deaths: 0.0, respawn_delay: 1.0, start_pos_index: None, mirror: Default::default(), coins: Default::default(), beasts: Default::default(), sp: Default::default(), mb: Default::default(), speed_hack: 1.0, start: StartOptions::default(), start_positions: Vec::new(), show_hitboxes: false, hitbox_trail_on: false, hitboxes_on_death: false, hitbox_trail: [Vec::new(), Vec::new()], p: Player::default(), p2: Player::default(), g: Globals::default(), e, cols, sections, sections_len, disabled, trig, fx: Default::default(), delta_buffer: 0.0, space_was_down: false, controls_were_disabled: false, trigger_test: false, physics_frame: 0.0, log: Vec::new(), vlog: Vec::new() }
     }
 
     /// Everything the level provides to the simulation: colliders (with their groups) and triggers.
@@ -696,8 +697,13 @@ impl Game {
             let flipped = if gravity_mode == 1 { false } else if gravity_mode == 2 { true } else { !self.p.gravity_flipped };
             if self.p.gravity_flipped != flipped { self.sim_for(false, |s| s.flip_gravity(flipped, 0.5)); }
         }
+        self.trig.pos.player_x = self.e.player_world_x;
+        self.trig.pos.player_y = self.p.y;
+        if self.trigger_test { return; }
         let off = self.e.player_world_x - self.g.center_x;
         self.check_collisions(false, off);
+        self.trig.pos.player_x = self.e.player_world_x;
+        self.trig.pos.player_y = self.p.y;
     }
 
     /// `_enforceDisabledControls`
