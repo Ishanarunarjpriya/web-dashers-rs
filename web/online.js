@@ -17,6 +17,7 @@
     viaPath("https://gd-proxy.webdashers.workers.dev/"),
   ].filter(Boolean);
   let activeProxy = 0;
+  const blockPage = (t) => /^\s*</.test(t) || /^error code/i.test(t);
   const viaProxies = async (url, opts) => {
     let last = new Error("no proxy");
     for (let n = 0; n < PROXIES.length; n++) {
@@ -24,6 +25,12 @@
       if (!target) continue;
       try {
         const r = await fetch(target, opts);
+        if (r.ok && url.startsWith(GD)) {
+          const t = await r.text();
+          if (blockPage(t)) { last = new Error("GD servers are blocking the proxies"); continue; }
+          activeProxy = k;
+          return new Response(t, { status: r.status, headers: r.headers });
+        }
         if (r.ok || (r.status < 500 && r.status !== 429 && r.status !== 403)) { if (url.startsWith(GD)) activeProxy = k; return r; }
         last = new Error("HTTP " + r.status);
       } catch (e) { last = e; if (opts && opts.signal && opts.signal.aborted) throw e; }
@@ -52,7 +59,7 @@
     const now = Date.now(), m = mem.get(k);
     if (m && m.exp > now) return m.t;
     const d = diskLoad()[k];
-    if (d && d.exp > now) { mem.set(k, d); return d.t; }
+    if (d && d.exp > now && !blockPage(d.t)) { mem.set(k, d); return d.t; }
     return null;
   };
   let cooldownUntil = 0, bypass = false;
@@ -63,7 +70,7 @@
     if (inflight.has(k)) return inflight.get(k);
     if (Date.now() < cooldownUntil) return Promise.reject(new Error("rate limited, try again in a bit"));
     const pr = rawPost(path, body).then((t) => {
-      if (t && t !== "-1" && !/^error code/i.test(t)) { const e = { t, exp: Date.now() + ttlOf(k) }; mem.set(k, e); diskSave(k, t); }
+      if (t && t !== "-1" && !blockPage(t)) { const e = { t, exp: Date.now() + ttlOf(k) }; mem.set(k, e); diskSave(k, t); }
       return t;
     }, (err) => { if (/HTTP 429|HTTP 1015|HTTP 503/.test(String(err))) cooldownUntil = Date.now() + 30e3; throw err; }).finally(() => inflight.delete(k));
     inflight.set(k, pr);

@@ -38,6 +38,7 @@ async function viaCache(ctx, key, ttl, fetcher) {
   if (!res.ok) return reply(await res.text(), res.status, { "X-Proxy-Cache": "MISS" });
   const buf = await res.arrayBuffer();
   const text = res.headers.get("Content-Type")?.startsWith("text") || !res.headers.get("Content-Type") ? new TextDecoder().decode(buf) : null;
+  if (text !== null && /^\s*</.test(text)) return reply("blocked by the GD server", 502, { "X-Proxy-Cache": "MISS" });
   const good = text === null || (text !== "-1" && text.trim() !== "" && !/^error code/i.test(text));
   const headers = { ...cors, "Content-Type": res.headers.get("Content-Type") || "text/plain", "Cache-Control": `public, max-age=${ttl}` };
   if (good) ctx.waitUntil(cache.put(key, new Response(buf.slice(0), { headers })));
