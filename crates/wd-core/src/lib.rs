@@ -856,7 +856,7 @@ fn attach_level_sprites_ed(level: &level::Level, g: &mut game::Game, official: u
         obj_ranges.push((r.start as u32, r.end as u32));
         // the colliders of this object come after its sprites: the next pad sprite sees the last of them
         if collider::spawn_colliders(o).is_some() { // objects without a collider still push a placeholder entry
-            b.prev_pad_emitter = if b.emitters.len() > before { b.emitters.last().copied() } else { None };
+            b.prev_pad_emitter = b.emitters[before..].iter().rev().copied().find(|&e| b.sprites[e].flag("_padEmitter"));
         }
         let inv: Vec<usize> = (r.start..r.end).filter(|&i| b.sprites[i].props.contains_key("_eeApproachAlpha")).collect();
         if !inv.is_empty() { invisible.push((o.x * 2.0, inv)); }

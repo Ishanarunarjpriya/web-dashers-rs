@@ -183,8 +183,8 @@ for (let li = 0; li < sources.length; li++) {
     }
     L.loadLevel(str);
     if (COINS) { L._scene._totalsecretcoins = coinSeed.totalS; L._scene._totalusercoins = coinSeed.totalU; }
-    const padEmitter = (c) => c.kind === "particles" && c.args?.[3]?.lifespan?.min === 250 && c.args?.[3]?.lifespan?.max === 450 && c.args?.[3]?.frequency === 24;
-    realImgs = REC.created.filter((c) => (c.kind === "image" && !c._eeEditorTrigger && !c.parentContainer?._eeEditorTrigger && (!String(c.frameName).startsWith("edit_") || String(c.frameName).startsWith("edit_eDamage") || c._particleSystem || c._eeEditorOnly)) || padEmitter(c) || (c.kind === "text" && c._eeTextObject));
+    const padEmitter = (c) => c.kind === "particles" && c.args?.[3]?.lifespan?.min === 250 && c.args?.[3]?.lifespan?.max === 450 && c.args?.[3]?.frequency === 24; const portalEmitter = (c) => c.kind === "particles" && c.args?.[3]?.lifespan?.min === 200 && c.args?.[3]?.lifespan?.max === 1000 && c.args?.[3]?.frequency === 20;
+    realImgs = REC.created.filter((c) => (c.kind === "image" && !c._eeEditorTrigger && !c.parentContainer?._eeEditorTrigger && (!String(c.frameName).startsWith("edit_") || String(c.frameName).startsWith("edit_eDamage") || c._particleSystem || c._eeEditorOnly)) || padEmitter(c) || portalEmitter(c) || (c.kind === "text" && c._eeTextObject));
     ctx.__rnd = stream(777 + li); vm.runInContext("Math.random = __rnd", ctx); globalThis.__random = stream(777 + li);
   } else {
     const objs = ctx.LevelObject.prototype._normalizeTeleportPortals.call(L, lvl.objects);
@@ -291,7 +291,7 @@ for (let li = 0; li < sources.length; li++) {
     groupSpriteIdx = [...new Set(Object.values(jsGroups).flat())].sort((a, b) => a - b);
     const nz = (v) => (Object.is(v, -0) ? 0 : v);
     const frameTable = JSON.parse(text(w.wd_render_frames()));
-    const fields = (c) => [c.x, c.y, c.rotation, c.scaleX, c.scaleY, c.alpha, c.visible, c.active !== false, c.tintv === undefined ? null : c.tintv, c.blend ?? 0, c.kind === "image" ? c.frameName : c.kind === "text" ? `${c.args[4]}|${c.args[3]}` : "__pad_emitter__"];
+    const fields = (c) => [c.x, c.y, c.rotation, c.scaleX, c.scaleY, c.alpha, c.visible, c.active !== false, c.tintv === undefined ? null : c.tintv, c.blend ?? 0, c.kind === "image" ? c.frameName : c.kind === "text" ? `${c.args[4]}|${c.args[3]}` : c.args?.[3]?.frequency === 20 ? "__portal_emitter__" : "__pad_emitter__"];
     const names = ["x", "y", "rotation", "scaleX", "scaleY", "alpha", "visible", "active", "tint", "blend", "frame"];
     spriteCheck = (all) => {
       const rows = rrows();
@@ -485,6 +485,7 @@ for (let li = 0; li < sources.length; li++) {
   const toggleCols = cols.filter((c) => c.orbId === 3643);
   const touchTrigs = Object.values(jsLists).flat().filter((t) => t.touchTriggered);
   const lastX = Math.max(0, ...Object.values(jsLists).flat().map((t) => t.x)) + 300;
+  if (L._scene) L._scene._attempts = 0; w.wd_trig_attempts(0);
   let prevCx = undefined, now = 1000, px = -419, py = 30, frame = 0, cx = 0, h1 = false, h2 = false;
   const CS = Object.assign(Object.create(CamCls.prototype), { _cameraX: 0, _cameraY: 0, _followCameraY: undefined, _state: {}, _level: L });
   const camBuf = w.wd_alloc(16); w.wd_cam_reset(); let camModes = 0;

@@ -206,7 +206,7 @@ impl Particle {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct ParticleState { pub systems: Vec<ParticleSystem>, pub pads: Vec<PadEmitter>, pub pads_built: bool }
+pub struct ParticleState { pub systems: Vec<ParticleSystem>, pub pads: Vec<PadEmitter>, pub pads_built: bool, pub portals: Vec<PadEmitter>, pub portals_built: bool }
 
 #[derive(Clone, Debug, Default)]
 pub struct PadPart { x: f64, y: f64, vx: f64, vy: f64, age: f64, life: f64 }
@@ -224,6 +224,7 @@ impl Game {
     pub fn reset_particles(&mut self) {
         for s in &mut self.trig.gen.particles.systems { s.reset(); }
         for p in &mut self.trig.gen.particles.pads { p.parts.clear(); p.acc = 0.0; }
+        for p in &mut self.trig.gen.particles.portals { p.parts.clear(); p.acc = 0.0; }
         self.fx.particle_draws.clear();
     }
 
@@ -296,6 +297,7 @@ impl Game {
             if let Some(slot) = self.trig.gen.particles.systems.iter_mut().find(|x| x.sprite == s.sprite) { *slot = s; }
         }
         self.update_pad_emitters(dt_ms);
+        self.update_portal_emitters(dt_ms);
     }
 
     fn build_pads(&mut self) {
@@ -332,6 +334,50 @@ impl Game {
         let a = (lo + prand() * (hi - lo)).to_radians();
         let sp = 180.0 + prand() * 40.0;
         PadPart { x: x + ox, y: y + oy, vx: a.cos() * sp, vy: a.sin() * sp, age: 0.0, life }
+    }
+
+    fn update_portal_emitters(&mut self, dt_ms: f64) {
+        if !self.trig.gen.particles.portals_built {
+            self.trig.gen.particles.portals_built = true;
+            self.trig.gen.particles.portals = self.fx.emitters.iter().copied().filter(|&si| self.fx.sprites[si].flag("_portalEmitter")).map(|si| PadEmitter { sprite: si, ..Default::default() }).collect();
+        }
+        if self.ldm { return; }
+        const FREQ: f64 = 20.0;
+        let dt = dt_ms / 1000.0;
+        let mut portals = std::mem::take(&mut self.trig.gen.particles.portals);
+        for pe in portals.iter_mut() {
+            let s = &self.fx.sprites[pe.sprite];
+            for p in pe.parts.iter_mut() {
+                p.age += dt_ms;
+                p.x += p.vx * dt; p.y += p.vy * dt;
+            }
+            pe.parts.retain(|p| p.age < p.life);
+            if s.active {
+                pe.acc += dt_ms;
+                let rot = s.num("_portalRot").unwrap_or(0.0);
+                while pe.acc >= FREQ {
+                    pe.acc -= FREQ;
+                    let angle = (prand() * 190.0 + 85.0).to_radians();
+                    let dist = 40.0 + prand() * 80.0;
+                    let (rx, ry) = (angle.cos() * dist, angle.sin() * dist);
+                    let (x, y) = (rx * rot.cos() - ry * rot.sin(), rx * rot.sin() + ry * rot.cos());
+                    let life = 200.0 + prand() * 800.0;
+                    let len = (x * x + y * y).sqrt();
+                    let len = if len > 0.0 { len } else { 1.0 };
+                    let speed = (len - 20.0) / (life / 1000.0);
+                    pe.parts.push(PadPart { x, y, vx: -x / len * speed, vy: -y / len * speed, age: 0.0, life });
+                }
+            } else { pe.acc = 0.0; }
+            if !s.visible { continue; }
+            let tint = s.num("_portalTint").unwrap_or(16777215.0) as i64;
+            let (ox, oy, alpha) = (s.x, s.y, s.alpha);
+            for p in &pe.parts {
+                let t = (p.age / p.life).min(1.0);
+                let sc = 0.75 + (0.125 - 0.75) * t;
+                self.fx.particle_draws.push(ParticleDraw { frame: -1, x: ox + p.x, y: oy + p.y, rot: 0.0, sx: sc, sy: sc, alpha: 0.5 * (1.0 - t) * alpha, tint, additive: true });
+            }
+        }
+        self.trig.gen.particles.portals = portals;
     }
 
     fn update_pad_emitters(&mut self, dt_ms: f64) {

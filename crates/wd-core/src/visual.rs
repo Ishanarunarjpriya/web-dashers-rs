@@ -297,6 +297,28 @@ impl<'a> Builder<'a> {
         Builder { atlases, sprites: Vec::new(), spawn_order: 0.0, enter_channel: 0.0, parent_groups: Vec::new(), secret_slots: 0, user_slots: 0, secret_done: Vec::new(), user_done: Vec::new(), beasts: Vec::new(), glow_keys: HashSet::new(), next_object_id: 0, legacy_color_level: false, is_editor: false, ldm: false, show_glow: true, portal_guide: true, orb_guide: true, group_sprites: BTreeMap::new(), emitters: Vec::new(), pad_emitters: false, lists: SpriteLists::default(), prev_pad_emitter: None, color_channel_sprites: BTreeMap::new(), channel_blending: [(1007i64, true)].into_iter().collect(), persp_cache: HashMap::new(), rng }
     }
 
+    fn spawn_portal_emitter(&mut self, o: &LevelObject, def: &Json, world_x: f64, base_y: f64) {
+        if !self.pad_emitters { self.spawn_order += 1.0; return; }
+        let mut e = Sprite::new("", "__portal_emitter__", world_x - 10.0, base_y);
+        e.set_flag("_isEmitter", true);
+        e.set_flag("_portalEmitter", true);
+        e.set_num("_portalRot", o.rot.to_radians());
+        e.set_num("_portalTint", def.get_num("portalParticleColor").unwrap_or(16777215.0));
+        e.set_num("_eeLayer", 2.0);
+        e.set_num("_eeWorldX", world_x);
+        e.set_num("_eeBaseY", base_y);
+        let si = self.sprites.len();
+        self.sprites.push(e);
+        self.add_to_section(si);
+        self.emitters.push(si);
+        let mut gids: Vec<f64> = Vec::new();
+        if !o.groups.is_empty() { for n in o.groups.split('.').map(crate::js::to_number) { if n > 0.0 && !gids.contains(&n) { gids.push(n); } } }
+        if !gids.is_empty() {
+            self.sprites[si].props.insert("_eeGroups", Val::Arr(gids.clone()));
+            for g in gids { self.group_sprites.entry(g as i64).or_default().push(si); }
+        }
+    }
+
     /// The particle emitter of the pads that have one (`_spawnObject`'s pad branch): it only matters to the sprite world as a
     /// group member with a position that follows the culling (`_cullEmitters`).
     fn spawn_pad_emitter(&mut self, o: &LevelObject, def: &Json, id: i64) {
@@ -857,7 +879,7 @@ impl<'a> Builder<'a> {
         if crate::beast::IDS.contains(&id) { self.spawn_beast(o, def, &reg, start, world_x, base_y, obj_z_depth, col1, col2); }
         if id == 747 { self.spawn_teleport_exit(o, def, &reg, obj_z_depth, col1); }
         // portal particles are added to a section too (they take a spawn-order number)
-        if def.get_bool("portalParticle") == Some(true) && !self.ldm && !self.is_editor { self.spawn_order += 1.0; }
+        if def.get_bool("portalParticle") == Some(true) && !frame_name.is_empty() && !self.ldm && !self.is_editor && o.raw.get("135").map(|s| s.as_str()).unwrap_or("0") != "1" { self.spawn_portal_emitter(o, def, world_x, base_y); }
         let _ = coin_animation;
         self.spawn_pad_emitter(o, def, id);
         start..self.sprites.len()
@@ -1471,26 +1493,11 @@ impl<'a> Builder<'a> {
                     if let Some(gi) = self.add_image(world_x, base_y, &glow_frame) {
                         self.glow_keys.insert(key);
                         self.apply_visual_props(gi, &glow_frame, o, 0.0, None);
-                        // colorData: the part's definition, none for a detail part
-                        if !detail_part {
-                            let g_tint = cd.get_num("tint");
-                            let g_black = cd.get_bool("black") == Some(true) || g_tint == Some(0.0);
-                            if let Some(t) = g_tint { self.sprites[gi].tint = Some(t); }
-                            if g_black {
-                                let s = &mut self.sprites[gi];
-                                s.tint = Some(0.0);
-                                s.set_flag("_isBlack", true);
-                                let can = cd_can == Some(true);
-                                s.set_flag("_canColor", can);
-                                s.set_flag("_blackDefault", can && !(o.color1.map_or(false, |c| c > 0)));
-                            }
-                        }
                         let ldm = self.ldm || !self.show_glow;
                         { let s = &mut self.sprites[gi]; s.blend = ADD; s.set_alpha(0.425); s.set_num("_eeLayer", 0.0); s.set_flag("_eeIsGlowSprite", true); s.visible = !ldm; s.set_num("_eeWorldX", world_x); s.set_num("_eeBaseY", base_y); }
                         let a = self.sprites[gi].alpha;
                         self.sprites[gi].set_num("_eeOrigAlpha", a);
                         self.add_to_section(gi);
-                        self.sync_glow_color(gi, si);
                         let a = self.sprites[gi].alpha;
                         { let s = &mut self.sprites[gi]; s.set_num("_eeOrigAlpha", a); s.set_num("_eeZDepth", z + 0.002); s.set_num("_beastPartOf", id as f64); s.set_flag("_beastManaged", true); }
                         self.reg_color(reg, gi, ch, false, col1);

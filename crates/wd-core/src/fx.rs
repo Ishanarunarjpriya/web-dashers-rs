@@ -703,7 +703,7 @@ impl Game {
             let list = match self.fx.group_sprites.get(&gid) { Some(l) => l.clone(), None => continue };
             for si in list {
                 let s = &self.fx.sprites[si];
-                if !s.active || s.flag("_cantColor") || s.frame == "__pad_emitter__" { continue; }
+                if !s.active || s.flag("_cantColor") || s.frame == "__pad_emitter__" || s.frame == "__portal_emitter__" { continue; }
                 let ch = s.num("_eeColorChannel").filter(|c| *c != 0.0 && !c.is_nan()).map(|c| c as i64);
                 match op {
                     None => {
