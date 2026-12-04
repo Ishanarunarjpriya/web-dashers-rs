@@ -286,7 +286,7 @@
           }
         } else { const e = allLevels()[official]; if (e) { const r = await fetch(`../ref/assets/music/${e[4] || String(e[1]).replaceAll(" ", "")}.mp3`); if (r.ok) songData = await r.arrayBuffer(); } }
       } catch (e) { console.warn("song", e); }
-      await window.__playOnline({ id: String(l.id), name: l.name, text, songData, offset });
+      await window.__playOnline({ id: String(l.id), name: l.name, text, songData, offset, songId: l.customSong });
       started = true;
     } catch (e) { fail(wd, e); } finally { window.__onlineBusy = false; if (!started) wd.w.wd_on_play_busy(0); }
   };

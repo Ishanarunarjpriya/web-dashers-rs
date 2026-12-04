@@ -1,13 +1,13 @@
 // Browser front end for the Rust port: the game (simulation, triggers, sprite state) runs in wasm, this file only draws what it hands over.
 import { AudioFx } from "./audio_fx.js";
 import { createEndFx } from "./endfx.js";
-import { createGL } from "./glr.js?v=20261202a";
+import { createGL } from "./glr.js?v=20261204a";
 import { showLoading } from "./loading.js";
 const params = new URLSearchParams(location.search);
 const LEVEL = params.get("level") || "1";
 const AUTO = params.get("auto");          // "N": play N frames without a keyboard (headless screenshots), jumping every ~JUMP frames
 const JUMP = Number(params.get("jump") || 0);
-const WASM = params.get("wasm") || "wd_core.wasm?v=20261202a";
+const WASM = params.get("wasm") || "wd_core.wasm?v=20261204a";
 const SHEETS = "../ref/assets/sheets/";
 const canvas = document.getElementById("c");
 const ctx = canvas.getContext("2d"); // transparent: the level layer is the WebGL canvas behind it
@@ -126,7 +126,7 @@ async function main() {
     loadingLevel = true; window.__onlineName = info.name; window.__onlineActive = true;
     try {
       await fadeTo(1, 150); w.wd_on_close(); if (w.wd_em_close) w.wd_em_close(); window.__createdPlayId = info.created || null; // a created level: quitting goes back to its level view // `_closePlayMenu(false, restart)`: the screen goes black in 150 ms, then the scene restarts into the level
-      window.__songData = info.songData || null; songBuf = null;
+      window.__songData = info.songData || null; songBuf = null; window.__onlineSongId = info.songId && info.songId !== "0" ? String(info.songId) : null;
       await ensureAudio(); if (ac && !songBuf && window.__songData) { try { songBuf = await ac.decodeAudioData(window.__songData.slice(0)); } catch (e) { songBuf = null; } }
       await loadLevelText(info.id, info.text); w.wd_menu_mode(0);
       loadingLevel = false; startPlaying(); fadeA = 0; fade = null; // the restarted scene has no cover
@@ -134,7 +134,7 @@ async function main() {
   };
   const loadSong = (id) => {
     const entry = levels.find((l) => l[2] === "level_" + id);
-    window.__songData = null; songBuf = null;
+    window.__songData = null; songBuf = null; window.__onlineSongId = null;
     if (AUTO || !entry) return Promise.resolve();
     const file = entry[4] || String(entry[1]).replaceAll(" ", "");
     return fetch(`../ref/assets/music/${file}.mp3`).then((r) => r.arrayBuffer()).then(async (ab) => { window.__songData = ab; if (ac) songBuf = await ac.decodeAudioData(ab.slice(0)); }).catch(() => {});
@@ -389,10 +389,13 @@ async function main() {
   const iconColor = (k, d) => { try { return parseInt(localStorage.getItem(k) || d, 16); } catch (e) { return parseInt(d, 16); } };
   let pvRestart = true, pvHidden = false;
   const pvStep = (dt) => {
+    trigStepSong();
     const camX = w.wd_game_scene(0), camY = w.wd_game_scene(1);
     const n = w.wd_pv_events();
+    const evs = [];
+    for (const ev of n ? text(n).split("|") : []) { if (!trigEvent(ev)) evs.push(ev); }
     pv.players[0].hidden = pv.players[1].hidden = pvHidden;
-    pv.frame(dt, { ox: -camX, oy: camY, camX, camY, menu: menuMode || !!w.wd_ui_menu_active(), paused, won: won || !!window.__pvForceWon, restart: pvRestart, mirrorP: w.wd_mirror_progress(), endX: w.wd_game_scene(5), endY: w.wd_game_scene(4), screenW: W, frameKey: w.wd_frame_key(), events: n ? text(n).split("|") : [] });
+    pv.frame(dt, { ox: -camX, oy: camY, camX, camY, menu: menuMode || !!w.wd_ui_menu_active(), paused, won: won || !!window.__pvForceWon, restart: pvRestart, mirrorP: w.wd_mirror_progress(), endX: w.wd_game_scene(5), endY: w.wd_game_scene(4), screenW: W, frameKey: w.wd_frame_key(), events: evs });
     pvRestart = false;
   };
   // text objects: a frame named `@text` / `<size>|<text>` is drawn with the bitmap font (origin at the centre)
@@ -558,6 +561,138 @@ async function main() {
   };
   const stopSong = () => { try { source && source.stop(); } catch (e) {} source = null; };
   const pollSong = async () => { if (ac && !songBuf && window.__songData && !menuMode && !sliding && !paused && !wasDead) { songBuf = await ac.decodeAudioData(window.__songData.slice(0)); startMusic(musicNow()); } };
+  const trigSongSrc = new Map();
+  for (const l of levels) { const k = String(l[0]); if (!trigSongSrc.has(k)) trigSongSrc.set(k, `../ref/assets/music/${l[4] || String(l[1]).replaceAll(" ", "")}.mp3`); }
+  trigSongSrc.set("StayInsideMe", "../ref/assets/music/StayInsideMe.mp3");
+  trigSongSrc.set("secretLoop", "../ref/assets/music/secretLoop.mp3");
+  trigSongSrc.set("secretLoop2", "../ref/assets/music/secretLoop02.mp3");
+  trigSongSrc.set("menu_music", "../ref/assets/music/menuLoop.mp3");
+  const trigBufs = new Map();
+  const trigResolve = (kind, id) => {
+    if (!id) return null;
+    const n = String(id);
+    const cands = kind === "song" ? ["ng_song_" + n, "song_" + n, "music_" + n] : ["sfx_" + n, "sound_" + n, "playSound_" + n];
+    const has = kind === "song" ? (k) => trigSongSrc.has(k) || k === window.__onlineSongId : (k) => Object.prototype.hasOwnProperty.call(afx.sfx, k);
+    for (const k of cands) if (has(k)) return k;
+    return has(n) ? n : null;
+  };
+  const trigLoad = (key) => {
+    if (trigBufs.has(key)) return trigBufs.get(key);
+    const url = trigSongSrc.get(key);
+    const p = url ? fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null)).then((ab) => (ab && ac ? ac.decodeAudioData(ab) : null)).catch(() => null) : Promise.resolve(afx.sfx[key] || null);
+    trigBufs.set(key, p);
+    return p;
+  };
+  const trigVolume = (v) => { const n = Number(v); return Math.max(0, Math.min(2, Number.isFinite(n) ? n : 1)); };
+  const trigMusic = () => afx.userMusic() * 0.8;
+  let trigSong = null, trigSongEnd = 0, preppedSong = null;
+  const trigSfx = new Map();
+  const trigStopSong = () => {
+    trigSongEnd = 0;
+    if (!trigSong) return;
+    const s = trigSong; trigSong = null;
+    try { s.src.stop(); } catch (e) {}
+    try { s.g.disconnect(); } catch (e) {}
+  };
+  const trigPlaySong = (t) => {
+    const key = trigResolve("song", t.soundId);
+    if (!key || !ac) return;
+    trigStopSong(); stopSong();
+    const go = (buf) => {
+      if (!buf || !ac) return;
+      const src = ac.createBufferSource(); src.buffer = buf; src.loop = !!t.loop;
+      const rate = Math.max(0.1, t.speed || 1); src.playbackRate.value = rate;
+      const g = ac.createGain(); g.gain.value = 0; src.connect(g); g.connect(analyser);
+      const off = Math.max(0, Math.min(Math.max(0, buf.duration - 0.1), t.start || 0));
+      src.start(0, off);
+      const target = trigVolume(t.volume) * trigMusic();
+      if (t.fadeIn > 0) { g.gain.setValueAtTime(0, ac.currentTime); g.gain.linearRampToValueAtTime(target, ac.currentTime + t.fadeIn); } else g.gain.value = target;
+      trigSong = { src, g, pos: off, t0: ac.currentTime, rate };
+      trigSongEnd = t.end > 0 ? t.end : 0;
+    };
+    const cur = levels.find((l) => l[2] === "level_" + LEVEL_ID);
+    if (songBuf && ((cur && key === String(cur[0])) || key === window.__onlineSongId)) go(songBuf); else trigLoad(key).then(go);
+  };
+  const trigStepSong = () => {
+    if (!trigSong || !trigSongEnd || !ac) return;
+    if (trigSong.pos + (ac.currentTime - trigSong.t0) * trigSong.rate >= trigSongEnd) trigStopSong();
+  };
+  const trigEditSong = (t) => {
+    const s = trigSong;
+    if (!s || !ac) return;
+    const now = ac.currentTime, target = trigVolume(t.volume) * trigMusic(), rate = Math.max(0.1, t.speed || 1);
+    s.pos += (now - s.t0) * s.rate; s.t0 = now; s.rate = rate; s.src.playbackRate.value = rate;
+    try { s.g.gain.cancelScheduledValues(now); } catch (e) {}
+    s.g.gain.setValueAtTime(s.g.gain.value, now);
+    if (t.fadeIn > 0) s.g.gain.linearRampToValueAtTime(target, now + t.fadeIn); else s.g.gain.setValueAtTime(target, now);
+    if (t.start > 0) {
+      try { s.src.stop(); } catch (e) {}
+      const src = ac.createBufferSource(); src.buffer = s.src.buffer; src.loop = s.src.loop; src.playbackRate.value = rate;
+      src.connect(s.g);
+      const off = Math.max(0, Math.min(Math.max(0, src.buffer.duration - 0.1), t.start));
+      src.start(0, off);
+      s.src = src; s.pos = off; s.t0 = now;
+    }
+    trigSongEnd = t.end > 0 ? t.end : 0;
+    if (t.fadeOut > 0) {
+      s.g.gain.linearRampToValueAtTime(0, now + t.fadeOut);
+      const song = s;
+      setTimeout(() => { if (trigSong === song) trigStopSong(); }, t.fadeOut * 1000);
+    }
+  };
+  const trigPlaySfx = (t) => {
+    const key = trigResolve("sfx", t.soundId);
+    if (!key || !ac) return;
+    trigLoad(key).then((buf) => {
+      if (!buf || !ac) return;
+      const src = ac.createBufferSource(); src.buffer = buf;
+      src.playbackRate.value = Math.max(0.1, t.speed || 1);
+      src.detune.value = (t.pitch || 0) * 100;
+      src.loop = !!t.loop;
+      const g = ac.createGain(); g.gain.value = trigVolume(t.volume) * afx.userSfx();
+      src.connect(g); g.connect(analyser);
+      src.start(0, Math.max(0, Math.min(Math.max(0, buf.duration - 0.1), t.start || 0)));
+      const id = String(t.soundId ?? 0), o = { src, g };
+      const entry = trigSfx.get(id) || []; entry.push(o); trigSfx.set(id, entry);
+      src.onended = () => { const i = entry.indexOf(o); if (i >= 0) entry.splice(i, 1); try { g.disconnect(); } catch (e) {} };
+    });
+  };
+  const trigEditSfx = (t) => {
+    const entry = trigSfx.get(String(t.soundId ?? 0));
+    if (!entry || !entry.length || !ac) return;
+    const now = ac.currentTime, target = trigVolume(t.volume) * afx.userSfx();
+    for (const o of entry.slice()) {
+      o.src.playbackRate.value = Math.max(0.1, t.speed || 1);
+      try { o.g.gain.cancelScheduledValues(now); } catch (e) {}
+      o.g.gain.setValueAtTime(o.g.gain.value, now);
+      if (t.fadeOut > 0) {
+        o.g.gain.linearRampToValueAtTime(0, now + t.fadeOut);
+        setTimeout(() => { try { o.src.stop(); } catch (e) {} }, t.fadeOut * 1000);
+      } else o.g.gain.setValueAtTime(target, now);
+    }
+  };
+  const stopTriggerChannels = () => {
+    preppedSong = null;
+    trigStopSong();
+    for (const entry of trigSfx.values()) { for (const o of entry) { try { o.src.stop(); } catch (e) {} } entry.length = 0; }
+  };
+  const trigEvent = (ev) => {
+    if (ev === "stopTrigSnd") { stopTriggerChannels(); return true; }
+    const c = ev.indexOf(":");
+    if (c < 0) return false;
+    const kind = ev.slice(0, c), a = ev.slice(c + 1).split(",").map(Number);
+    if (kind === "songTrig") {
+      const t = { prep: !!a[0], loadPrep: !!a[1], soundId: a[2], volume: a[3], speed: a[4], pitch: a[5], loop: !!a[6], start: a[7], end: a[8], fadeIn: a[9], fadeOut: a[10] };
+      if (t.prep) preppedSong = t;
+      else if (t.loadPrep) { if (preppedSong) trigPlaySong(preppedSong); preppedSong = null; }
+      else trigPlaySong(t);
+      return true;
+    }
+    if (kind === "sfxTrig") { trigPlaySfx({ soundId: a[0], volume: a[1], speed: a[2], pitch: a[3], loop: !!a[4], start: a[5] }); return true; }
+    if (kind === "editSongTrig") { trigEditSong({ soundId: a[0], volume: a[1], speed: a[2], start: a[3], end: a[4], fadeIn: a[5], fadeOut: a[6] }); return true; }
+    if (kind === "editSfxTrig") { trigEditSfx({ soundId: a[0], volume: a[1], speed: a[2], fadeOut: a[3] }); return true; }
+    return false;
+  };
 
   // ---- input ----
   let held = false;
@@ -668,6 +803,7 @@ async function main() {
   // the pause menu quits at once; the level-complete menu fades out for 400 ms and back in (`fadeInFromBlack`)
   const quitToMenu = () => {
     const fromEnd = won;
+    stopTriggerChannels();
     afx.playEffect("quitSound_01");
     const back = () => {
       sliding = false; doResume(); won = false; w.wd_ui_close_end(); if (source) { try { source.stop(); } catch (e) {} } menuMode = true; w.wd_menu_mode(1); w.wd_ui_main_menu_again(); afx.enterMenu();
