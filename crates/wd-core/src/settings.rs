@@ -46,6 +46,7 @@ pub fn ground_texture_id(setting: Option<&str>) -> String {
 impl LevelSettings {
     pub fn parse(settings: &str) -> LevelSettings {
         let mut st = LevelSettings::default();
+        st.channel_blending.insert(1002, true);
         st.channel_blending.insert(1007, true);
         if settings.is_empty() { return st; }
         let pairs: Vec<&str> = settings.split(',').collect();

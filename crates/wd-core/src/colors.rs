@@ -140,8 +140,10 @@ impl ColorManager {
     pub fn set_initial_copy(&mut self, ch: i64, c: Copy) { if !(c.source > 0.0) { return; } self.initial_copies.insert(ch, c); self.copies.insert(ch, c); }
     pub fn reset(&mut self) {
         self.colors = BTreeMap::new();
-        self.colors.insert(FS, rgb(0.0, 102.0, 255.0));
-        self.colors.insert(GS, rgb(0.0, 68.0, 170.0));
+        self.colors.insert(FS, rgb(40.0, 125.0, 255.0));
+        self.colors.insert(GS, rgb(0.0, 102.0, 255.0));
+        self.colors.insert(1009, rgb(0.0, 102.0, 255.0));
+        for k in [1013, 1014] { self.colors.insert(k, rgb(40.0, 125.0, 255.0)); }
         for k in [1002, 1003, 1004] { self.colors.insert(k, rgb(255.0, 255.0, 255.0)); }
         for (k, v) in &self.initial_colors { self.colors.insert(*k, *v); }
         self.copies = self.initial_copies.clone();
