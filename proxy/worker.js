@@ -5,7 +5,7 @@ const PAGES = {
   "getGJSongInfo.php": 604800,
   "getGJDailyLevel.php": 1800,
 };
-const SONG_HOSTS = [/(^|\.)ngfiles\.com$/, /(^|\.)newgrounds\.com$/, /^geometrydashfiles\.b-cdn\.net$/];
+const SONG_HOSTS = [/(^|\.)ngfiles\.com$/, /(^|\.)newgrounds\.com$/, /^geometrydashfiles\.b-cdn\.net$/, /^geometrydashcontent\.b-cdn\.net$/];
 const SONG_TTL = 2592000;
 
 const cors = {
