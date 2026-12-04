@@ -838,7 +838,7 @@
         const D = v.deathFx, A = D.atlas, name = A.names[Math.min(A.names.length - 1, Math.floor(D.t / 50))], k = D.size * (40 / 30) / A.res * 1.5;
         drawFrame({ img: A.img, d: A.frames[name] }, D.x, D.y, 0, k, k, 1, -1, 0, 0);
       }
-      if (v.burst) for (const q of v.burst.parts) { const t = q.age / q.life; drawSquare("square.png", this.mx(q.x + ox), q.y + oy, lerp(18 / 32, 0, t), 1 - t, v.burst.tint, true); }
+      if (v.burst) for (const q of v.burst.parts) { const t = q.age / q.life; drawSquare("square.png", q.x, q.y, lerp(18 / 32, 0, t), 1 - t, v.burst.tint, true); }
       if (v.flash) {
         const t = v.flash.t, radius = 14 + t * 76, alpha = Math.max(0, 1 - t * t);
         ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = alpha; ctx.fillStyle = "#" + (v.primary() & 0xffffff).toString(16).padStart(6, "0");
