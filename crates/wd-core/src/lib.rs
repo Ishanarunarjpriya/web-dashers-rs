@@ -844,6 +844,7 @@ fn attach_level_sprites_ed(level: &level::Level, g: &mut game::Game, official: u
         if is_trigger {
             let linked = b.next_object_id;
             b.next_object_id += 1;
+            if o.id == Some(3643) && !editor { b.prev_pad_emitter = None; }
             let start = b.sprites.len();
             if editor { editor_trigger_sprite(atlases, &mut b.sprites, o); }
             // the text object (id 914) is a "trigger" that draws a bitmap text
