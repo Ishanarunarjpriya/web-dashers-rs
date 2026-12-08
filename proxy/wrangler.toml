@@ -1,3 +1,7 @@
 name = "ishy-gd-proxy"
 main = "worker.js"
 compatibility_date = "2026-11-01"
+
+[[kv_namespaces]]
+binding = "LEVELS"
+id = "a5cc5fccbdeb474794ff69d6f8b568c7"

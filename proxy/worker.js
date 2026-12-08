@@ -7,6 +7,7 @@ const PAGES = {
 };
 const SONG_HOSTS = [/(^|\.)ngfiles\.com$/, /(^|\.)newgrounds\.com$/, /^geometrydashfiles\.b-cdn\.net$/, /^geometrydashcontent\.b-cdn\.net$/];
 const SONG_TTL = 2592000;
+const LEVEL_KV_TTL = 1209600;
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -76,7 +77,20 @@ export default {
         } catch (e) {}
         return direct();
       };
-      return viaCache(ctx, key, ttlFor(page, body), relayed);
+      const shared = async () => {
+        if (!env.LEVELS || page !== "downloadGJLevel22.php" || /levelID=-/.test(body)) return relayed();
+        const kvKey = `${page}/${await sha(keyBody)}`;
+        const stored = await env.LEVELS.get(kvKey);
+        if (stored) return new Response(stored, { headers: { "Content-Type": "text/plain" } });
+        const r = await relayed();
+        if (!r.ok) return r;
+        const text = await r.text();
+        if (text !== "-1" && text.trim() !== "" && !/^\s*</.test(text) && !/^error code/i.test(text)) {
+          ctx.waitUntil(env.LEVELS.put(kvKey, text, { expirationTtl: LEVEL_KV_TTL }).catch(() => {}));
+        }
+        return new Response(text, { headers: { "Content-Type": "text/plain" } });
+      };
+      return viaCache(ctx, key, ttlFor(page, body), shared);
     }
 
     if (u.protocol === "https:" && SONG_HOSTS.some((h) => h.test(u.hostname)) && request.method === "GET") {
