@@ -13,6 +13,7 @@ const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Expose-Headers": "X-Body-Length, X-Proxy-Cache",
 };
 
 const reply = (body, status, extra = {}) => new Response(body, { status, headers: { ...cors, ...extra } });
@@ -41,7 +42,7 @@ async function viaCache(ctx, key, ttl, fetcher) {
   const text = res.headers.get("Content-Type")?.startsWith("text") || !res.headers.get("Content-Type") ? new TextDecoder().decode(buf) : null;
   if (text !== null && /^\s*</.test(text)) return reply("blocked by the GD server", 502, { "X-Proxy-Cache": "MISS" });
   const good = text === null || (text !== "-1" && text.trim() !== "" && !/^error code/i.test(text));
-  const headers = { ...cors, "Content-Type": res.headers.get("Content-Type") || "text/plain", "Cache-Control": `public, max-age=${ttl}` };
+  const headers = { ...cors, "Content-Type": res.headers.get("Content-Type") || "text/plain", "Cache-Control": `public, max-age=${ttl}`, "X-Body-Length": String(buf.byteLength) };
   if (good) ctx.waitUntil(cache.put(key, new Response(buf.slice(0), { headers })));
   return new Response(buf, { status: 200, headers: { ...headers, "X-Proxy-Cache": "MISS" } });
 }
