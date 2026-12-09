@@ -83,7 +83,8 @@ export default {
       const shared = async () => {
         if (!env.LEVELS || page !== "downloadGJLevel22.php" || /levelID=-/.test(body)) return relayed();
         const kvKey = `${page}/${await sha(keyBody)}`;
-        const stored = await env.LEVELS.get(kvKey);
+        let stored = null;
+        try { stored = await env.LEVELS.get(kvKey); } catch (e) {}
         if (stored) return new Response(stored, { headers: { "Content-Type": "text/plain" } });
         const r = await relayed();
         if (!r.ok) return r;
