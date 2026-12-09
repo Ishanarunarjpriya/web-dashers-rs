@@ -49,7 +49,10 @@ async function viaCache(ctx, key, ttl, fetcher) {
 export default {
   async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") return reply(null, 204);
-    const target = new URL(request.url).searchParams.get("url");
+    const reqUrl = new URL(request.url);
+    const pathPage = reqUrl.pathname.slice(1);
+    if (pathPage && !(pathPage in PAGES)) return reply("not allowed", 403);
+    const target = pathPage ? GD + pathPage : reqUrl.searchParams.get("url");
     if (!target) return reply("missing url", 400);
     let u;
     try { u = new URL(target); } catch (e) { return reply("bad url", 400); }
@@ -70,7 +73,7 @@ export default {
         try {
           const r = await fetch(`${env.RELAY_URL}?page=${encodeURIComponent(page)}`, {
             method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded", "X-Relay-Key": env.RELAY_KEY },
+            headers: { "Content-Type": "application/x-www-form-urlencoded", "Accept-Encoding": "br", "X-Relay-Key": env.RELAY_KEY },
             body,
           });
           if (r.ok) return r;
